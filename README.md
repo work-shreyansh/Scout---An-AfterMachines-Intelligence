@@ -1,0 +1,289 @@
+# Sales Radar
+
+Internal bootstrapped B2B sales-intelligence system.
+
+Architecture:
+
+```text
+Next.js dashboard
+Supabase Postgres + Auth
+Cloudflare Workflow automation
+Cloudflare R2 evidence snapshots
+OpenAI structured extraction
+Brave Search broad discovery
+```
+
+Daily schedule target:
+
+```text
+06:00 Asia/Kolkata
+00:30 UTC
+Cloudflare cron: 30 0 * * *
+Config: automation/wrangler.jsonc
+```
+
+## Current Local Status
+
+- Root Next.js app exists.
+- Supabase migration exists at `supabase/migrations/202608220001_initial_sales_radar.sql`.
+- Seed file exists at `supabase/seed.sql`.
+- Cloudflare Worker/Workflow exists at `automation/src/workflow.ts`.
+- Wrangler config exists at `automation/wrangler.jsonc`.
+- R2 binding name: `EVIDENCE_BUCKET`.
+- R2 bucket name: `sales-radar-evidence`.
+- No production deployment should happen before final verification and approval.
+
+## Sales Radar — Noob Operations Guide
+
+### Start dashboard
+
+Command:
+
+```bash
+npm run dev
+```
+
+Expected terminal output:
+
+```text
+Local: http://localhost:3000
+```
+
+Browser URL:
+
+```text
+http://localhost:3000/dashboard
+```
+
+### Stop dashboard
+
+Press:
+
+```text
+Ctrl+C
+```
+
+### Start automation locally
+
+Command:
+
+```bash
+npm run radar:dev
+```
+
+Expected URL:
+
+```text
+http://localhost:8787
+```
+
+### Trigger one local Workflow
+
+Keep `npm run radar:dev` running in one terminal.
+
+In second terminal:
+
+```bash
+npm run radar:trigger
+```
+
+### Inspect local Workflow
+
+Command:
+
+```bash
+npm run radar:status
+```
+
+### Run tests
+
+Command:
+
+```bash
+npm test
+```
+
+### Run lint
+
+Command:
+
+```bash
+npm run lint
+```
+
+### Run typecheck
+
+Command:
+
+```bash
+npm run typecheck
+npx tsc -p automation/tsconfig.json --noEmit
+```
+
+### Inspect database
+
+Open Supabase dashboard, select project `Sales Radar`, then open:
+
+```text
+Project > Table Editor
+```
+
+Use tables:
+
+```text
+monitoring_terms
+companies
+source_items
+signals
+opportunities
+collector_runs
+entity_review_queue
+```
+
+### View raw evidence
+
+Open Cloudflare dashboard, select account owning Sales Radar, then open:
+
+```text
+R2 > sales-radar-evidence
+```
+
+Object keys use:
+
+```text
+YYYY/MM/DD/<source-type>/<content-hash>.txt
+```
+
+### View failed runs
+
+Dashboard:
+
+```text
+/runs
+```
+
+Wrangler:
+
+```bash
+npm run radar:status
+```
+
+### Add a monitoring term
+
+Dashboard:
+
+```text
+/monitoring
+```
+
+Steps:
+
+1. Pick vertical.
+2. Pick term type.
+3. Enter term.
+4. Set weight.
+5. Click `Add`.
+
+Duplicate logical terms are blocked by the database.
+
+### Disable a monitoring term
+
+Dashboard:
+
+```text
+/monitoring
+```
+
+Steps:
+
+1. Find term.
+2. Change active to inactive.
+3. Click `Save`.
+
+### Change daily search budget
+
+Local env variable:
+
+```text
+MAX_BRAVE_QUERIES_PER_DAY=25
+```
+
+Cloudflare config default:
+
+```text
+automation/wrangler.jsonc
+```
+
+Cloudflare secret/config changes should not expose secret values.
+
+### Change daily schedule
+
+Config file:
+
+```text
+automation/wrangler.jsonc
+```
+
+Current schedule:
+
+```json
+"schedules": ["30 0 * * *"]
+```
+
+Meaning:
+
+```text
+00:30 UTC daily
+06:00 Asia/Kolkata daily
+```
+
+### Deploy
+
+Only after verification and explicit approval:
+
+```bash
+wrangler deploy --config automation/wrangler.jsonc
+```
+
+Do not deploy before Supabase project identity, Cloudflare account, secrets, R2, and local Workflow are verified.
+
+### Secrets
+
+Local dashboard `.env.local`:
+
+```text
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
+```
+
+Local automation `automation/.dev.vars`:
+
+```text
+SUPABASE_URL=
+SUPABASE_SECRET_KEY=
+OPENAI_API_KEY=
+OPENAI_SIGNAL_MODEL=gpt-5.6-luna
+BRAVE_SEARCH_API_KEY=
+MAX_BRAVE_QUERIES_PER_DAY=25
+MAX_AI_ITEMS_PER_DAY=75
+MAX_PAGES_FETCHED_PER_DAY=150
+MAX_SOURCE_TEXT_CHARS=30000
+```
+
+Cloudflare secrets:
+
+```bash
+wrangler secret put SUPABASE_URL --config automation/wrangler.jsonc
+wrangler secret put SUPABASE_SECRET_KEY --config automation/wrangler.jsonc
+wrangler secret put OPENAI_API_KEY --config automation/wrangler.jsonc
+wrangler secret put BRAVE_SEARCH_API_KEY --config automation/wrangler.jsonc
+```
+
+Next.js public env:
+
+```text
+NEXT_PUBLIC_SUPABASE_URL
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+```
+
+Never use `NEXT_PUBLIC_` for service keys, OpenAI keys, Brave keys, or Cloudflare secrets.

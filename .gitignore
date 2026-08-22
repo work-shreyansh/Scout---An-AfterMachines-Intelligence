@@ -1,0 +1,15 @@
+.next/
+node_modules/
+.env
+.env.*
+!.env.example
+.dev.vars
+automation/.dev.vars
+.wrangler/
+.vercel/
+coverage/
+dist/
+worker-configuration.d.ts
+automation/worker-configuration.d.ts
+tsconfig.tsbuildinfo
+supabase/.temp/

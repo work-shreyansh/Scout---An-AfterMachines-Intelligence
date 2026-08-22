@@ -1,0 +1,41 @@
+{
+  "name": "sales_radar",
+  "version": "1.0.0",
+  "description": "Internal B2B sales-intelligence dashboard and Cloudflare Workflow automation.",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "radar:dev": "wrangler dev --config automation/wrangler.jsonc --port 8787",
+    "radar:trigger": "wrangler workflows trigger sales-radar-daily-workflow '{\"synthetic\":true}' --config automation/wrangler.jsonc --local --port 8787",
+    "radar:status": "wrangler workflows instances list sales-radar-daily-workflow --config automation/wrangler.jsonc --local --port 8787",
+    "radar:worker:build": "wrangler deploy --config automation/wrangler.jsonc --dry-run"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@supabase/ssr": "^0.12.4",
+    "@supabase/supabase-js": "^2.112.3",
+    "next": "^16.3.2",
+    "openai": "^7.5.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260821.1",
+    "@types/node": "^26.2.0",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.4",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.3.2",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.11",
+    "wrangler": "^4.125.0"
+  }
+}

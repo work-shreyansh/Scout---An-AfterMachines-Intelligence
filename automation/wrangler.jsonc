@@ -1,0 +1,33 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "sales-radar-automation",
+  "main": "src/workflow.ts",
+  "compatibility_date": "2026-08-22",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+  "vars": {
+    "ENVIRONMENT": "development",
+    "OPENAI_SIGNAL_MODEL": "gpt-5.6-luna",
+    "MAX_BRAVE_QUERIES_PER_DAY": "25",
+    "MAX_AI_ITEMS_PER_DAY": "75",
+    "MAX_PAGES_FETCHED_PER_DAY": "150",
+    "MAX_SOURCE_TEXT_CHARS": "30000"
+  },
+  "r2_buckets": [
+    {
+      "binding": "EVIDENCE_BUCKET",
+      "bucket_name": "sales-radar-evidence"
+    }
+  ],
+  "workflows": [
+    {
+      "name": "sales-radar-daily-workflow",
+      "binding": "SALES_RADAR_DAILY_WORKFLOW",
+      "class_name": "SalesRadarDailyWorkflow",
+      "schedules": ["30 0 * * *"]
+    }
+  ]
+}
