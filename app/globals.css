@@ -502,6 +502,41 @@ blockquote {
   text-align: left;
 }
 
+.run-now-panel {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.run-now-panel .section-heading {
+  margin-bottom: 0;
+}
+
+.notice {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 14px;
+  margin: 0;
+  padding: 10px 12px;
+}
+
+.notice.success {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.notice.error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.notice span {
+  display: block;
+  margin-top: 4px;
+}
+
 .evidence-row {
   align-items: center;
   border-top: 1px solid var(--line);

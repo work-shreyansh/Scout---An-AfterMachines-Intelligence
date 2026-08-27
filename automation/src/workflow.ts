@@ -22,8 +22,9 @@ import type { AutomationSettings, CollectedItem, CollectorContext, Env, Monitori
 
 interface WorkflowPayload {
   synthetic?: boolean;
-  triggeredBy?: "cron";
+  triggeredBy?: "cron" | "manual";
   scheduledAt?: string;
+  triggeredByUserId?: string;
 }
 
 interface DiscoveredContext {
@@ -519,8 +520,28 @@ function syntheticItem(): CollectedItem {
 }
 
 const worker = {
-  async fetch() {
-    return new Response("Sales Radar automation Worker. Use Wrangler Workflows commands to trigger runs.");
+  async fetch(request: Request, env: Env) {
+    const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/trigger") {
+      const authorization = request.headers.get("authorization") ?? "";
+      const token = authorization.startsWith("Bearer ") ? authorization.slice("Bearer ".length) : "";
+      const supabase = createAutomationSupabase(env);
+      if (!supabase || !token) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+      const { data, error } = await supabase.auth.getUser(token);
+      if (error || !data.user) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+      const id = `manual-${Date.now()}-${crypto.randomUUID()}`;
+      await env.SALES_RADAR_DAILY_WORKFLOW.create({
+        id,
+        params: {
+          triggeredBy: "manual",
+          scheduledAt: new Date().toISOString(),
+          triggeredByUserId: data.user.id
+        }
+      });
+      return Response.json({ ok: true, instanceId: id });
+    }
+
+    return new Response("Sales Radar automation Worker.");
   },
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     const scheduledAt = new Date(controller.scheduledTime).toISOString();

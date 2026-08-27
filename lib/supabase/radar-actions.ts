@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "./server";
 
 const verticals = new Set(["finance", "edtech", "medtech"]);
@@ -106,4 +107,23 @@ export async function updateAutomationSettings(formData: FormData) {
   };
   await supabase.from("automation_settings").upsert(values, { onConflict: "id" });
   revalidatePath("/control-room");
+}
+
+export async function triggerAutomationRun() {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) redirect("/control-room?trigger=missing_env");
+  const { data: sessionData } = await supabase.auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+  if (!accessToken) redirect("/login");
+
+  const workerUrl = process.env.AUTOMATION_WORKER_URL ?? "https://sales-radar-automation.sales-radar.workers.dev";
+  const response = await fetch(`${workerUrl.replace(/\/$/, "")}/trigger`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${accessToken}` },
+    cache: "no-store"
+  });
+  if (!response.ok) redirect(`/control-room?trigger=failed&status=${response.status}`);
+  const payload = await response.json().catch(() => null) as { instanceId?: string } | null;
+  revalidatePath("/runs");
+  redirect(`/control-room?trigger=queued&id=${encodeURIComponent(payload?.instanceId ?? "")}`);
 }

@@ -1,6 +1,6 @@
 import { PageChrome } from "@/components/PageChrome";
 import { fetchAutomationSettings } from "@/lib/supabase/data";
-import { updateAutomationSettings } from "@/lib/supabase/radar-actions";
+import { triggerAutomationRun, updateAutomationSettings } from "@/lib/supabase/radar-actions";
 
 const defaults = {
   daily_signal_goal_min: 1,
@@ -21,14 +21,31 @@ const defaults = {
   notes: ""
 };
 
-export default async function ControlRoomPage() {
+export default async function ControlRoomPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const settings = await fetchAutomationSettings();
+  const query = await searchParams;
   const value = { ...defaults, ...(settings ?? {}) };
   const activeVerticals = new Set(value.active_verticals ?? []);
+  const triggerState = typeof query?.trigger === "string" ? query.trigger : null;
+  const triggerId = typeof query?.id === "string" ? query.id : "";
 
   return (
     <PageChrome title="Control Room">
-      <form action={updateAutomationSettings} className="control-room">
+      <div className="control-room">
+        <section className="panel run-now-panel">
+          <div className="section-heading">
+            <h2>Run now</h2>
+            <p className="muted">Start one real automation run using saved settings.</p>
+          </div>
+          {triggerState === "queued" ? <p className="notice success">Run started. Check Runs in a minute. {triggerId ? <span>{triggerId}</span> : null}</p> : null}
+          {triggerState === "failed" ? <p className="notice error">Run could not start. Worker returned an error.</p> : null}
+          {triggerState === "missing_env" ? <p className="notice error">Supabase env missing, so run cannot start.</p> : null}
+          <form action={triggerAutomationRun}>
+            <button type="submit">Trigger automation</button>
+          </form>
+        </section>
+
+        <form action={updateAutomationSettings} className="control-room">
         <section className="panel">
           <div className="section-heading">
             <h2>Daily target</h2>
@@ -144,7 +161,8 @@ export default async function ControlRoomPage() {
             <button type="submit">Save control room</button>
           </div>
         </section>
-      </form>
+        </form>
+      </div>
     </PageChrome>
   );
 }
