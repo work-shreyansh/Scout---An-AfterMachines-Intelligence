@@ -1,13 +1,16 @@
 :root {
   color-scheme: light;
-  --bg: #f5f7f8;
+  --bg: #f6f5f1;
   --panel: #ffffff;
-  --line: #d8dee3;
-  --text: #172026;
-  --muted: #5d6972;
-  --accent: #0f766e;
-  --accent-2: #b45309;
+  --line: #d9d5ca;
+  --text: #191b1c;
+  --muted: #676b70;
+  --accent: #1f6f5b;
+  --accent-2: #8b5e1a;
   --danger: #b42318;
+  --ink: #111413;
+  --sidebar: #121716;
+  --sidebar-soft: #1b2421;
 }
 
 * {
@@ -20,7 +23,7 @@ body {
   min-height: 100%;
   background: var(--bg);
   color: var(--text);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 a {
@@ -35,16 +38,31 @@ a {
 }
 
 .sidebar {
-  background: #111820;
+  background: var(--sidebar);
   color: #f9fafb;
-  padding: 20px 16px;
+  padding: 24px 16px;
 }
 
 .brand {
-  display: block;
-  font-size: 20px;
+  display: grid;
+  font-size: 22px;
   font-weight: 700;
-  margin-bottom: 24px;
+  line-height: 1;
+  margin-bottom: 8px;
+}
+
+.brand small {
+  color: #aab8b1;
+  font-size: 12px;
+  font-weight: 500;
+  margin-top: 5px;
+}
+
+.brand-line {
+  color: #b7c3bd;
+  font-size: 13px;
+  line-height: 1.35;
+  margin: 0 0 24px;
 }
 
 .sidebar nav {
@@ -59,12 +77,12 @@ a {
 }
 
 .sidebar nav a:hover {
-  background: #1d2834;
+  background: var(--sidebar-soft);
   color: #fff;
 }
 
 .main {
-  padding: 28px;
+  padding: 30px;
   min-width: 0;
 }
 
@@ -77,7 +95,7 @@ a {
 }
 
 h1 {
-  font-size: 28px;
+  font-size: 30px;
   line-height: 1.2;
   margin: 0;
 }
@@ -104,7 +122,7 @@ h1 {
 }
 
 .metric {
-  padding: 16px;
+  padding: 15px 16px;
 }
 
 .metric span {
@@ -115,7 +133,7 @@ h1 {
 
 .metric strong {
   display: block;
-  font-size: 28px;
+  font-size: 30px;
   margin-top: 8px;
 }
 
@@ -133,6 +151,11 @@ h1 {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 8px;
+}
+
+.panel .table-wrap {
+  border: 0;
+  border-radius: 0;
 }
 
 table {
@@ -217,6 +240,127 @@ button {
   cursor: pointer;
 }
 
+button:hover {
+  background: #185847;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid #2f8d74;
+  outline-offset: 2px;
+}
+
+.opportunity-list {
+  display: grid;
+  gap: 14px;
+}
+
+.opportunity {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px;
+}
+
+.opportunity-head {
+  align-items: start;
+  display: flex;
+  gap: 18px;
+  justify-content: space-between;
+}
+
+.opportunity h2 {
+  font-size: 20px;
+  line-height: 1.2;
+  margin: 0 0 5px;
+}
+
+.score {
+  align-items: center;
+  background: var(--ink);
+  border-radius: 8px;
+  color: #fff;
+  display: inline-flex;
+  flex-direction: column;
+  font-size: 26px;
+  font-weight: 750;
+  min-width: 76px;
+  padding: 8px 10px;
+}
+
+.score small {
+  color: #cad2ce;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0;
+  margin-top: 2px;
+}
+
+.opportunity-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 16px;
+}
+
+.field span {
+  color: var(--muted);
+  display: block;
+  font-size: 12px;
+  font-weight: 650;
+  margin-bottom: 5px;
+}
+
+.field p {
+  font-size: 14px;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.evidence-row {
+  align-items: center;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+}
+
+.evidence-row a {
+  color: var(--accent);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.signal-list {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.signal-list li {
+  background: #f8f7f3;
+  border-radius: 6px;
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+}
+
+.signal-list strong {
+  font-size: 12px;
+}
+
+.signal-list span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
 @media (max-width: 760px) {
   .shell {
     grid-template-columns: 1fr;
@@ -232,5 +376,15 @@ button {
 
   .main {
     padding: 18px;
+  }
+
+  .page-header,
+  .opportunity-head {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .opportunity-grid {
+    grid-template-columns: 1fr;
   }
 }

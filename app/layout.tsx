@@ -3,8 +3,8 @@ import Link from "next/link";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Sales Radar",
-  description: "Internal B2B sales intelligence dashboard"
+  title: "Scout by Aftermachines",
+  description: "Find companies with problems worth automating."
 };
 
 const nav = [
@@ -24,8 +24,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <div className="shell">
           <aside className="sidebar">
             <Link href="/dashboard" className="brand">
-              Sales Radar
+              <span>Scout</span>
+              <small>by Aftermachines</small>
             </Link>
+            <p className="brand-line">Find companies with problems worth automating.</p>
             <nav>
               {nav.map(([label, href]) => (
                 <Link key={href} href={href}>

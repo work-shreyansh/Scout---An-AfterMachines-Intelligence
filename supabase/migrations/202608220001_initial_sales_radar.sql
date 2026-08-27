@@ -82,8 +82,7 @@ create table if not exists public.source_items (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (source_type, external_id),
-  unique (normalized_url),
-  unique (content_hash)
+  unique (normalized_url)
 );
 
 create table if not exists public.signals (
@@ -128,6 +127,8 @@ create table if not exists public.opportunities (
   likely_buyer_title text,
   estimated_value numeric(12,2),
   next_action text,
+  scoring_detail jsonb not null default '{}'::jsonb,
+  last_detected_at timestamptz,
   active boolean not null default true,
   last_scored_at timestamptz not null default now(),
   created_at timestamptz not null default now(),
@@ -158,9 +159,17 @@ create table if not exists public.collector_runs (
   items_prefiltered integer not null default 0,
   ai_items_processed integer not null default 0,
   signals_created integer not null default 0,
+  signals_deduplicated integer not null default 0,
   opportunities_updated integer not null default 0,
+  opportunities_created integer not null default 0,
   brave_queries_used integer not null default 0,
+  search_results_discovered integer not null default 0,
   pages_fetched integer not null default 0,
+  page_fetch_failures integer not null default 0,
+  openai_calls integer not null default 0,
+  companies_created integer not null default 0,
+  companies_matched integer not null default 0,
+  review_items_created integer not null default 0,
   errors jsonb not null default '[]'::jsonb,
   metadata jsonb not null default '{}'::jsonb
 );
@@ -184,6 +193,7 @@ create index if not exists company_sources_company_id_idx on public.company_sour
 create index if not exists search_queries_active_last_run_idx on public.search_queries(active, last_run_at);
 create index if not exists source_items_company_id_idx on public.source_items(company_id);
 create index if not exists source_items_status_discovered_idx on public.source_items(processing_status, discovered_at desc);
+create index if not exists source_items_content_hash_idx on public.source_items(content_hash);
 create index if not exists signals_company_id_idx on public.signals(company_id);
 create index if not exists signals_status_discovered_idx on public.signals(status, discovered_at desc);
 create index if not exists opportunities_company_id_idx on public.opportunities(company_id);
@@ -196,7 +206,7 @@ as $$
 begin
   new.updated_at = now();
   return new;
-end;
+  end;
 $$;
 
 drop trigger if exists monitoring_terms_set_updated_at on public.monitoring_terms;
@@ -239,3 +249,23 @@ create policy "authenticated read opportunity_signals" on public.opportunity_sig
 create policy "authenticated read collector_runs" on public.collector_runs for select to authenticated using (true);
 create policy "authenticated read entity_review_queue" on public.entity_review_queue for select to authenticated using (true);
 create policy "authenticated update entity_review_queue" on public.entity_review_queue for update to authenticated using (true) with check (true);
+
+create or replace function public.record_search_query_run(query_text text, query_vertical text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.search_queries (vertical, query, query_type, active, last_run_at, run_count)
+  values (query_vertical, query_text, 'brave', true, now(), 1)
+  on conflict (vertical, query)
+  do update set
+    last_run_at = excluded.last_run_at,
+    run_count = public.search_queries.run_count + 1,
+    updated_at = now();
+end;
+$$;
+
+revoke all on function public.record_search_query_run(text, text) from public;
+grant execute on function public.record_search_query_run(text, text) to service_role;

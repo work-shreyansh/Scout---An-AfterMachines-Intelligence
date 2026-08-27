@@ -1,6 +1,6 @@
-# Sales Radar
+# Scout by Aftermachines
 
-Internal bootstrapped B2B sales-intelligence system.
+Find companies with problems worth automating.
 
 Architecture:
 
@@ -25,7 +25,7 @@ Config: automation/wrangler.jsonc
 ## Current Local Status
 
 - Root Next.js app exists.
-- Supabase migration exists at `supabase/migrations/202608220001_initial_sales_radar.sql`.
+- Supabase migrations exist under `supabase/migrations/`.
 - Seed file exists at `supabase/seed.sql`.
 - Cloudflare Worker/Workflow exists at `automation/src/workflow.ts`.
 - Wrangler config exists at `automation/wrangler.jsonc`.
@@ -33,7 +33,7 @@ Config: automation/wrangler.jsonc
 - R2 bucket name: `sales-radar-evidence`.
 - No production deployment should happen before final verification and approval.
 
-## Sales Radar — Noob Operations Guide
+## Scout — Noob Operations Guide
 
 ### Start dashboard
 
@@ -264,6 +264,7 @@ SUPABASE_SECRET_KEY=
 OPENAI_API_KEY=
 OPENAI_SIGNAL_MODEL=gpt-5.6-luna
 BRAVE_SEARCH_API_KEY=
+CLOUDFLARE_API_TOKEN=
 MAX_BRAVE_QUERIES_PER_DAY=25
 MAX_AI_ITEMS_PER_DAY=75
 MAX_PAGES_FETCHED_PER_DAY=150
@@ -278,6 +279,8 @@ wrangler secret put SUPABASE_SECRET_KEY --config automation/wrangler.jsonc
 wrangler secret put OPENAI_API_KEY --config automation/wrangler.jsonc
 wrangler secret put BRAVE_SEARCH_API_KEY --config automation/wrangler.jsonc
 ```
+
+Non-interactive Cloudflare commands also need `CLOUDFLARE_API_TOKEN` in the shell or CI secret store.
 
 Next.js public env:
 

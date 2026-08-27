@@ -31,6 +31,16 @@ export function resolveCompany(candidate: CompanyCandidate, companies: CompanyRe
   const normalizedDomain = normalizeDomain(candidate.domain);
   const normalizedName = candidate.name ? normalizeCompanyName(candidate.name) : "";
 
+  if (!normalizedName && !normalizedDomain) {
+    return {
+      status: "review",
+      proposedName: candidate.name ?? "Unknown company",
+      proposedDomain: null,
+      similarityScore: 0,
+      reason: "missing_company_identity"
+    };
+  }
+
   if (normalizedDomain) {
     const domainMatch = companies.find((company) => company.domain === normalizedDomain);
     if (domainMatch) return { status: "matched", companyId: domainMatch.id, reason: "canonical_domain", similarityScore: 1 };
@@ -61,6 +71,16 @@ export function resolveCompany(candidate: CompanyCandidate, companies: CompanyRe
       proposedDomain: normalizedDomain,
       similarityScore: fuzzy.score,
       reason: "uncertain_fuzzy_match"
+    };
+  }
+
+  if (!normalizedName) {
+    return {
+      status: "review",
+      proposedName: candidate.name ?? normalizedDomain ?? "Unknown company",
+      proposedDomain: normalizedDomain,
+      similarityScore: 0,
+      reason: "domain_without_company_name"
     };
   }
 

@@ -1,26 +1,49 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
-import { MONITORING_TERM_SEEDS } from "@/lib/radar/taxonomy";
-import { normalizeCompanyName } from "@/lib/radar/normalize";
+import { normalizeCompanyName, normalizeDomain } from "@/lib/radar/normalize";
+import { resolveCompany } from "@/lib/radar/resolution";
 import { prefilterItems } from "./filtering/prefilter";
 import { collectors } from "./collectors";
 import { loadLimits } from "./config";
 import { archiveEvidence } from "./storage/r2";
-import { createAutomationSupabase, insertRun, updateRun } from "./storage/supabase";
+import {
+  createAutomationSupabase,
+  insertRun,
+  loadCompanyRecords,
+  loadMonitoringTerms,
+  recordSearchQueries,
+  touchMonitoringTerms,
+  updateRun
+} from "./storage/supabase";
+import { fetchReadableWebpage } from "./fetching/webpage";
 import { extractSignal } from "./extraction/openai";
-import { scoreOpportunity } from "@/lib/radar/scoring";
-import type { CollectedItem, CollectorContext, Env, RunCounters } from "./types";
+import { detectCollision, scoreOpportunity } from "@/lib/radar/scoring";
+import type { CollectedItem, CollectorContext, Env, MonitoringTerm, RunCounters } from "./types";
 
 interface WorkflowPayload {
   synthetic?: boolean;
+  triggeredBy?: "cron";
+  scheduledAt?: string;
 }
 
 interface DiscoveredContext {
   limits: ReturnType<typeof loadLimits>;
+  terms: MonitoringTerm[];
   collected: CollectedItem[];
+  braveQueriesExecuted: Array<{ query: string; vertical: NonNullable<CollectedItem["vertical"]>; monitoringTermId?: string }>;
+  searchedMonitoringTermIds: string[];
 }
 
 type Survivor = ReturnType<typeof prefilterItems>[number];
-type ArchivedSurvivor = Survivor & { archive: { key: string; hash: string }; text: string };
+type ArchivedSurvivor = Survivor & {
+  archive: { key: string; hash: string };
+  text: string;
+  finalUrl: string;
+  title: string | null;
+  evidenceQuality: "fetched_page" | "snippet" | "collector_text";
+  fetchStatus: number | null;
+  contentType: string | null;
+  fetchError: string | null;
+};
 
 function emptyCounters(): RunCounters {
   return {
@@ -29,9 +52,17 @@ function emptyCounters(): RunCounters {
     itemsPrefiltered: 0,
     aiItemsProcessed: 0,
     signalsCreated: 0,
+    signalsDeduplicated: 0,
     opportunitiesUpdated: 0,
+    opportunitiesCreated: 0,
     braveQueriesUsed: 0,
+    searchResultsDiscovered: 0,
     pagesFetched: 0,
+    pageFetchFailures: 0,
+    openAiCalls: 0,
+    companiesCreated: 0,
+    companiesMatched: 0,
+    reviewItemsCreated: 0,
     errors: []
   };
 }
@@ -46,14 +77,17 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
     const context = await step.do<DiscoveredContext>("discover", { retries: { limit: 2, delay: "15 seconds", backoff: "exponential" }, timeout: "10 minutes" }, async () => {
       const limits = loadLimits(this.env);
       const supabase = createAutomationSupabase(this.env);
+      const terms = await loadMonitoringTerms(this.env);
       const knownSources = supabase
         ? ((await supabase.from("company_sources").select("source_type,source_url,external_identifier,metadata").eq("active", true)).data ?? [])
         : [];
+      const runMetrics: NonNullable<CollectorContext["runMetrics"]> = { braveQueriesExecuted: [], searchedMonitoringTermIds: [] };
       const collectorContext: CollectorContext = {
         env: this.env,
-        terms: MONITORING_TERM_SEEDS,
+        terms,
         knownSources: knownSources as CollectorContext["knownSources"],
-        maxItems: limits.maxPagesFetchedPerDay
+        maxItems: limits.maxPagesFetchedPerDay,
+        runMetrics
       };
       const collected: CollectedItem[] = [];
       if (event.payload?.synthetic) collected.push(syntheticItem());
@@ -67,13 +101,21 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
         }
       }
       counters.itemsSeen = collected.length;
-      return { limits, collected };
+      counters.braveQueriesUsed = runMetrics.braveQueriesExecuted.length;
+      counters.searchResultsDiscovered = collected.filter((item) => item.sourceType === "brave").length;
+      return {
+        limits,
+        terms,
+        collected,
+        braveQueriesExecuted: runMetrics.braveQueriesExecuted,
+        searchedMonitoringTermIds: runMetrics.searchedMonitoringTermIds
+      };
     });
 
       const survivors = await step.do<Survivor[]>("dedupe-prefilter", async () => {
       const collectorContext: CollectorContext = {
         env: this.env,
-        terms: MONITORING_TERM_SEEDS,
+        terms: context.terms,
         knownSources: [],
         maxItems: context.limits.maxPagesFetchedPerDay
       };
@@ -91,10 +133,41 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
     const archived = await step.do<ArchivedSurvivor[]>("fetch-and-archive", { retries: { limit: 2, delay: "10 seconds", backoff: "exponential" }, timeout: "10 minutes" }, async () => {
       const rows = [];
       for (const survivor of survivors) {
-        const trimmedText = survivor.result.normalizedText.slice(0, context.limits.maxSourceTextChars);
-        const archive = await archiveEvidence(this.env, survivor.item.sourceType, trimmedText);
-        rows.push({ ...survivor, archive, text: trimmedText });
-        counters.pagesFetched += 1;
+        const fetchedAt = new Date().toISOString();
+        let text = survivor.result.normalizedText.slice(0, context.limits.maxSourceTextChars);
+        let finalUrl = survivor.item.sourceUrl;
+        let title = survivor.item.title;
+        let evidenceQuality: ArchivedSurvivor["evidenceQuality"] = survivor.item.sourceType === "brave" ? "snippet" : "collector_text";
+        let fetchStatus: number | null = null;
+        let contentType: string | null = null;
+        let fetchError: string | null = null;
+
+        if (survivor.item.sourceType === "brave") {
+          const fetched = await fetchReadableWebpage(survivor.item.sourceUrl, context.limits.maxSourceTextChars);
+          finalUrl = fetched.finalUrl;
+          fetchStatus = fetched.status;
+          contentType = fetched.contentType;
+          title = fetched.title ?? survivor.item.title;
+          if (fetched.ok) {
+            text = fetched.text;
+            evidenceQuality = "fetched_page";
+            counters.pagesFetched += 1;
+          } else {
+            fetchError = fetched.error ?? "fetch_failed";
+            counters.pageFetchFailures += 1;
+          }
+        }
+
+        const archive = await archiveEvidence(this.env, survivor.item.sourceType, text, {
+          sourceUrl: survivor.item.sourceUrl,
+          finalUrl,
+          title,
+          fetchedAt,
+          evidenceQuality,
+          contentType,
+          fetchStatus
+        });
+        rows.push({ ...survivor, archive, text, finalUrl, title, evidenceQuality, fetchStatus, contentType, fetchError });
       }
       return rows;
     });
@@ -115,14 +188,20 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
                 pain_category: "manual_reconciliation",
                 observed_fact: "Hiring mentions manually reconcile bank statements.",
                 evidence_quote: "manually reconcile bank statements",
+                evidence_summary: "Synthetic Finance Co is hiring for manual bank-statement reconciliation.",
+                automation_opportunity: "Automate statement intake, transaction matching, exception review, and close reporting.",
+                likely_buyer_title: "Controller",
+                why_now: "Hiring evidence points to manual reconciliation workload during month-end close.",
+                recommended_next_action: "Research the finance operations owner and accounting stack.",
                 manual_work_present: true,
                 urgency_present: true,
                 recommended_solution_category: "finance_operations_automation",
                 confidence: 0.93
               }
             }
-          : await extractSignal(this.env, row.text);
+          : await safeExtractSignal(this.env, row.text);
         counters.aiItemsProcessed += 1;
+        if (!event.payload?.synthetic && this.env.OPENAI_API_KEY) counters.openAiCalls += 1;
         results.push({ ...row, extraction: result });
       }
       return results;
@@ -131,48 +210,97 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
     await step.do("validate-and-store", async () => {
       const supabase = createAutomationSupabase(this.env);
       if (!supabase) return { stored: false, reason: "supabase_env_missing" };
+      const companies = await loadCompanyRecords(supabase);
       for (const row of extracted) {
-        if (!row.extraction.ok) continue;
-        const signal = row.extraction.signal;
-        const normalizedName = normalizeCompanyName(signal.company_name ?? row.item.companyName ?? "Unknown Company");
-        const { data: company } = await supabase
-          .from("companies")
-          .upsert({
-            canonical_name: signal.company_name ?? row.item.companyName ?? "Unknown Company",
-            normalized_name: normalizedName,
-            domain: signal.company_domain ?? row.item.companyDomain,
-            vertical: signal.vertical === "unknown" ? row.item.vertical : signal.vertical,
-            metadata: { is_synthetic: Boolean(event.payload?.synthetic) }
-          }, { onConflict: "normalized_name" })
-          .select("id")
-          .single();
-        if (!company) continue;
-        const { data: sourceItem } = await supabase
+        const { data: sourceItem, error: sourceError } = await supabase
           .from("source_items")
           .upsert({
             source_type: row.item.sourceType,
             external_id: row.item.externalId,
-            source_url: row.item.sourceUrl,
+            source_url: row.finalUrl,
             normalized_url: row.result.normalizedUrl,
-            company_id: company.id,
-            title: row.item.title,
+            title: row.title ?? row.item.title,
             snippet: row.item.snippet,
             extracted_text: row.text,
             r2_object_key: row.archive.key,
             published_at: row.item.publishedAt,
             content_hash: row.archive.hash,
-            processing_status: "accepted",
-            metadata: { ...row.item.metadata, is_synthetic: Boolean(event.payload?.synthetic) }
+            processing_status: row.extraction.ok ? "accepted" : "needs_review",
+            metadata: {
+              ...row.item.metadata,
+              original_url: row.item.sourceUrl,
+              evidence_quality: row.evidenceQuality,
+              fetch_status: row.fetchStatus,
+              fetch_error: row.fetchError,
+              content_type: row.contentType,
+              is_synthetic: Boolean(event.payload?.synthetic)
+            }
           }, { onConflict: "normalized_url" })
           .select("id")
           .single();
+        if (sourceError) {
+          counters.errors.push({ stage: "source_item_upsert", message: sourceError.message });
+          continue;
+        }
         if (!sourceItem) continue;
-        await supabase.from("signals").upsert({
+        if (!row.extraction.ok) {
+          counters.errors.push({ stage: "extraction", message: row.extraction.reason });
+          continue;
+        }
+        const signal = row.extraction.signal;
+        const finalVertical = signal.vertical === "unknown" ? row.item.vertical : signal.vertical;
+        if (!finalVertical) {
+          await enqueueReview(supabase, sourceItem.id, signal.company_name ?? row.item.companyName, signal.company_domain ?? row.item.companyDomain, 0, "unknown_vertical");
+          counters.reviewItemsCreated += 1;
+          continue;
+        }
+        const normalizedDomain = normalizeDomain(signal.company_domain ?? row.item.companyDomain);
+        const resolution = resolveCompany(
+          { name: signal.company_name ?? row.item.companyName, domain: normalizedDomain, atsIdentifier: (row.item.metadata.board as string | undefined) ?? (row.item.metadata.site as string | undefined) ?? undefined },
+          companies
+        );
+        if (resolution.status === "review") {
+          await enqueueReview(supabase, sourceItem.id, resolution.proposedName, resolution.proposedDomain, resolution.similarityScore, resolution.reason);
+          counters.reviewItemsCreated += 1;
+          continue;
+        }
+        const normalizedName = resolution.status === "create" ? resolution.normalizedName : normalizeCompanyName(signal.company_name ?? row.item.companyName ?? "");
+        const { data: company, error: companyError } = resolution.status === "matched"
+          ? await supabase.from("companies").select("id").eq("id", resolution.companyId).single()
+          : await supabase
+              .from("companies")
+              .upsert({
+                canonical_name: signal.company_name ?? row.item.companyName,
+                normalized_name: normalizedName,
+                domain: resolution.normalizedDomain,
+                vertical: finalVertical,
+                website_url: resolution.normalizedDomain ? `https://${resolution.normalizedDomain}` : null,
+                metadata: { is_synthetic: Boolean(event.payload?.synthetic), resolution_reason: resolution.reason }
+              }, { onConflict: "normalized_name" })
+              .select("id")
+              .single();
+        if (companyError) {
+          counters.errors.push({ stage: "company_resolution", message: companyError.message });
+          continue;
+        }
+        if (!company) continue;
+        if (resolution.status === "matched") counters.companiesMatched += 1;
+        else counters.companiesCreated += 1;
+        await supabase.from("source_items").update({ company_id: company.id, processing_status: "accepted" }).eq("id", sourceItem.id);
+        const { data: existingSignal } = await supabase
+          .from("signals")
+          .select("id")
+          .eq("company_id", company.id)
+          .eq("source_item_id", sourceItem.id)
+          .eq("signal_type", signal.signal_type)
+          .maybeSingle();
+        const { error: signalError } = await supabase.from("signals").upsert({
           company_id: company.id,
           source_item_id: sourceItem.id,
-          vertical: signal.vertical === "unknown" ? "finance" : signal.vertical,
+          vertical: finalVertical,
           signal_type: signal.signal_type,
-          headline: row.item.title ?? signal.observed_fact,
+          matched_term_id: (row.item.metadata.monitoring_term_id as string | null) ?? null,
+          headline: row.title ?? row.item.title ?? signal.observed_fact,
           evidence_quote: signal.evidence_quote,
           observed_fact: signal.observed_fact,
           pain_category: signal.pain_category,
@@ -181,10 +309,23 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
           confidence: signal.confidence,
           published_at: row.item.publishedAt,
           status: signal.confidence >= 0.7 ? "candidate" : "needs_review",
-          metadata: { recommended_solution_category: signal.recommended_solution_category, is_synthetic: Boolean(event.payload?.synthetic) }
+          metadata: {
+            recommended_solution_category: signal.recommended_solution_category,
+            evidence_summary: signal.evidence_summary,
+            automation_opportunity: signal.automation_opportunity,
+            likely_buyer_title: signal.likely_buyer_title,
+            why_now: signal.why_now,
+            recommended_next_action: signal.recommended_next_action,
+            evidence_quality: row.evidenceQuality,
+            is_synthetic: Boolean(event.payload?.synthetic)
+          }
         }, { onConflict: "company_id,source_item_id,signal_type" });
-        counters.signalsCreated += 1;
+        if (signalError) counters.errors.push({ stage: "signal_upsert", message: signalError.message });
+        else if (existingSignal) counters.signalsDeduplicated += 1;
+        else counters.signalsCreated += 1;
       }
+      await touchMonitoringTerms(this.env, context.searchedMonitoringTermIds);
+      await recordSearchQueries(this.env, context.braveQueriesExecuted);
       return { stored: true };
     });
 
@@ -193,7 +334,7 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
       if (!supabase) return { scored: false };
       const { data: signals } = await supabase
         .from("signals")
-        .select("company_id,vertical,manual_work_present,urgency_present,confidence,discovered_at,signal_type")
+        .select("id,company_id,source_item_id,vertical,manual_work_present,urgency_present,confidence,discovered_at,signal_type,observed_fact,pain_category,metadata")
         .gte("discovered_at", new Date(Date.now() - 45 * 86400000).toISOString());
       const byCompany = new Map<string, typeof signals>();
       for (const signal of signals ?? []) {
@@ -201,6 +342,16 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
       }
       for (const [companyId, companySignals] of byCompany) {
         if (!companySignals?.length) continue;
+        const { data: company } = await supabase.from("companies").select("domain").eq("id", companyId).single();
+        const bestSignal = [...companySignals].sort((a, b) => Number(b.confidence) - Number(a.confidence))[0];
+        const collision = detectCollision(companySignals.map((signal) => ({
+          id: signal.id,
+          signalType: signal.signal_type,
+          sourceItemId: signal.source_item_id,
+          discoveredAt: new Date(signal.discovered_at)
+        })));
+        const metadata = (bestSignal.metadata ?? {}) as Record<string, string | null>;
+        const likelyBuyer = companySignals.map((signal) => (signal.metadata as Record<string, string | null> | null)?.likely_buyer_title).find(Boolean) ?? null;
         const score = scoreOpportunity({
           vertical: companySignals[0].vertical,
           manualWorkPresent: companySignals.some((signal) => signal.manual_work_present),
@@ -209,10 +360,11 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
           independentSignalTypes: [...new Set(companySignals.map((signal) => signal.signal_type))],
           sourceCount: companySignals.length,
           observedAt: new Date(companySignals[0].discovered_at),
-          companyHasDomain: true,
-          likelyBuyerKnown: false
+          companyHasDomain: Boolean(company?.domain),
+          likelyBuyerKnown: Boolean(likelyBuyer)
         });
-        await supabase.from("opportunities").upsert({
+        const { data: existingOpportunity } = await supabase.from("opportunities").select("id").eq("company_id", companyId).eq("active", true).maybeSingle();
+        const { data: opportunity, error: opportunityError } = await supabase.from("opportunities").upsert({
           company_id: companyId,
           stage: score.priorityLabel.toLowerCase(),
           opportunity_score: score.total,
@@ -224,13 +376,27 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
           solution_fit_score: score.components.solutionFit,
           economic_score: score.components.economic,
           accessibility_score: score.components.accessibility,
-          why_now: score.reasons.join(", "),
-          problem_summary: "Evidence indicates repetitive operational work.",
-          recommended_solution: "Assess workflow automation fit.",
+          why_now: metadata.why_now ?? score.reasons.join(", "),
+          problem_summary: metadata.evidence_summary ?? bestSignal.observed_fact,
+          recommended_solution: metadata.automation_opportunity ?? "Research this workflow and map the manual steps before outreach.",
+          likely_buyer_title: likelyBuyer,
+          next_action: metadata.recommended_next_action ?? "Review source evidence, confirm owner, and prepare a narrow automation hypothesis.",
           last_scored_at: new Date().toISOString(),
+          scoring_detail: { reasons: score.reasons, collision, signal_count: companySignals.length },
+          last_detected_at: bestSignal.discovered_at,
           active: true
-        }, { onConflict: "company_id" });
-        counters.opportunitiesUpdated += 1;
+        }, { onConflict: "company_id" }).select("id").single();
+        if (opportunityError) {
+          counters.errors.push({ stage: "opportunity_upsert", message: opportunityError.message });
+          continue;
+        }
+        if (existingOpportunity) counters.opportunitiesUpdated += 1;
+        else counters.opportunitiesCreated += 1;
+        if (opportunity) {
+          for (const signal of companySignals) {
+            await supabase.from("opportunity_signals").upsert({ opportunity_id: opportunity.id, signal_id: signal.id }, { onConflict: "opportunity_id,signal_id" });
+          }
+        }
       }
       return { scored: true };
     });
@@ -244,13 +410,47 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
         items_prefiltered: counters.itemsPrefiltered,
         ai_items_processed: counters.aiItemsProcessed,
         signals_created: counters.signalsCreated,
+        signals_deduplicated: counters.signalsDeduplicated,
         opportunities_updated: counters.opportunitiesUpdated,
+        opportunities_created: counters.opportunitiesCreated,
         brave_queries_used: counters.braveQueriesUsed,
+        search_results_discovered: counters.searchResultsDiscovered,
         pages_fetched: counters.pagesFetched,
+        page_fetch_failures: counters.pageFetchFailures,
+        openai_calls: counters.openAiCalls,
+        companies_created: counters.companiesCreated,
+        companies_matched: counters.companiesMatched,
+        review_items_created: counters.reviewItemsCreated,
         errors: counters.errors
       });
       return counters;
     });
+  }
+}
+
+async function enqueueReview(
+  supabase: ReturnType<typeof createAutomationSupabase>,
+  sourceItemId: string,
+  proposedName: string | null,
+  proposedDomain: string | null,
+  similarityScore: number,
+  reason: string
+) {
+  if (!supabase) return;
+  await supabase.from("entity_review_queue").insert({
+    source_item_id: sourceItemId,
+    proposed_name: proposedName ?? proposedDomain ?? "Unknown company",
+    proposed_domain: proposedDomain,
+    similarity_score: similarityScore,
+    reason
+  });
+}
+
+async function safeExtractSignal(env: Env, text: string): ReturnType<typeof extractSignal> {
+  try {
+    return await extractSignal(env, text);
+  } catch (error) {
+    return { ok: false as const, reason: error instanceof Error ? error.message : "openai_request_failed" };
   }
 }
 
@@ -273,6 +473,11 @@ function syntheticItem(): CollectedItem {
 const worker = {
   async fetch() {
     return new Response("Sales Radar automation Worker. Use Wrangler Workflows commands to trigger runs.");
+  },
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+    const scheduledAt = new Date(controller.scheduledTime).toISOString();
+    const id = `daily-${scheduledAt.slice(0, 10)}`;
+    ctx.waitUntil(env.SALES_RADAR_DAILY_WORKFLOW.create({ id, params: { triggeredBy: "cron", scheduledAt } }));
   }
 };
 

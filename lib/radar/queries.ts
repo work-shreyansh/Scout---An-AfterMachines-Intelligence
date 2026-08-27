@@ -6,9 +6,12 @@ export interface SearchQueryRecord {
   lastRunAt: Date | null;
   runCount: number;
   weight: number;
+  monitoringTermId?: string;
 }
 
-export function buildSearchQueries(terms: MonitoringTermSeed[]): SearchQueryRecord[] {
+type QueryTerm = MonitoringTermSeed & { id?: string; lastSearchedAt?: string | null };
+
+export function buildSearchQueries(terms: QueryTerm[]): SearchQueryRecord[] {
   return terms
     .filter((term) => term.termType !== "job_title" || term.weight >= 8)
     .flatMap((term) => {
@@ -17,9 +20,10 @@ export function buildSearchQueries(terms: MonitoringTermSeed[]): SearchQueryReco
       return variants.map((query) => ({
         query,
         vertical: term.vertical,
-        lastRunAt: null,
+        lastRunAt: term.lastSearchedAt ? new Date(term.lastSearchedAt) : null,
         runCount: 0,
-        weight: term.weight
+        weight: term.weight,
+        monitoringTermId: term.id
       }));
     });
 }

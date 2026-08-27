@@ -59,6 +59,11 @@ describe("extraction validation", () => {
     pain_category: "reconciliation",
     observed_fact: "Manual reconciliation exists.",
     evidence_quote: "manually reconcile bank statements",
+    evidence_summary: "Acme manually reconciles bank statements.",
+    automation_opportunity: "Automate statement matching and exception routing.",
+    likely_buyer_title: "Controller",
+    why_now: "Manual reconciliation appears in current workflow evidence.",
+    recommended_next_action: "Find finance operations owner.",
     manual_work_present: true,
     urgency_present: false,
     recommended_solution_category: "finance_automation",
@@ -89,6 +94,10 @@ describe("company resolution", () => {
 
   it("routes uncertain fuzzy matches to review", () => {
     expect(resolveCompany({ name: "Acme Finance", domain: null }, companies)).toMatchObject({ status: "review", reason: "uncertain_fuzzy_match" });
+  });
+
+  it("routes missing company identity to review instead of creating Unknown Company", () => {
+    expect(resolveCompany({ name: null, domain: null }, companies)).toMatchObject({ status: "review", reason: "missing_company_identity" });
   });
 });
 

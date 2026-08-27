@@ -1,5 +1,10 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { MONITORING_TERM_SEEDS } from "@/lib/radar/taxonomy";
+import { normalizeDomain } from "@/lib/radar/normalize";
 import type { Env } from "../types";
+import type { CompanyRecord } from "@/lib/radar/resolution";
+import type { MonitoringTerm } from "../types";
+import type { Vertical } from "@/lib/radar/constants";
 
 export function createAutomationSupabase(env: Env): SupabaseClient | null {
   if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) return null;
@@ -26,4 +31,56 @@ export async function updateRun(env: Env, runId: string | null, values: Record<s
   if (!supabase) return;
   const { error } = await supabase.from("collector_runs").update(values).eq("id", runId);
   if (error) throw error;
+}
+
+export async function loadMonitoringTerms(env: Env): Promise<MonitoringTerm[]> {
+  const supabase = createAutomationSupabase(env);
+  if (!supabase) return MONITORING_TERM_SEEDS;
+  const { data, error } = await supabase
+    .from("monitoring_terms")
+    .select("id,vertical,term_type,term,weight,last_searched_at")
+    .eq("active", true);
+  if (error) throw error;
+  if (!data?.length) return MONITORING_TERM_SEEDS;
+  return data.map((row) => ({
+    id: row.id as string,
+    vertical: row.vertical,
+    termType: row.term_type,
+    term: row.term,
+    weight: row.weight,
+    lastSearchedAt: row.last_searched_at
+  })) as MonitoringTerm[];
+}
+
+export async function touchMonitoringTerms(env: Env, ids: string[]): Promise<void> {
+  const supabase = createAutomationSupabase(env);
+  const uniqueIds = [...new Set(ids.filter(Boolean))];
+  if (!supabase || uniqueIds.length === 0) return;
+  const { error } = await supabase.from("monitoring_terms").update({ last_searched_at: new Date().toISOString() }).in("id", uniqueIds);
+  if (error) throw error;
+}
+
+export async function recordSearchQueries(env: Env, queries: Array<{ query: string; vertical: Vertical }>): Promise<void> {
+  const supabase = createAutomationSupabase(env);
+  if (!supabase) return;
+  const seen = new Set<string>();
+  for (const record of queries) {
+    const key = `${record.vertical}:${record.query}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const { error } = await supabase.rpc("record_search_query_run", { query_text: record.query, query_vertical: record.vertical });
+    if (error) throw error;
+  }
+}
+
+export async function loadCompanyRecords(supabase: SupabaseClient): Promise<CompanyRecord[]> {
+  const { data, error } = await supabase.from("companies").select("id,canonical_name,normalized_name,domain,ats_identifier");
+  if (error) throw error;
+  return (data ?? []).map((company) => ({
+    id: company.id as string,
+    canonicalName: company.canonical_name as string,
+    normalizedName: company.normalized_name as string,
+    domain: normalizeDomain(company.domain as string | null),
+    atsIdentifier: (company.ats_identifier as string | null) ?? null
+  }));
 }

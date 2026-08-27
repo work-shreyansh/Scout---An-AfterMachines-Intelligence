@@ -17,6 +17,15 @@ export interface Env {
 
 export type MetadataValue = string | number | boolean | null;
 
+export interface MonitoringTerm {
+  id?: string;
+  vertical: Vertical;
+  termType: "job_title" | "pain_keyword" | "trigger_keyword";
+  term: string;
+  weight: number;
+  lastSearchedAt?: string | null;
+}
+
 export interface CollectedItem {
   sourceType: SourceType;
   externalId: string | null;
@@ -33,9 +42,13 @@ export interface CollectedItem {
 
 export interface CollectorContext {
   env: Env;
-  terms: Array<{ vertical: Vertical; termType: "job_title" | "pain_keyword" | "trigger_keyword"; term: string; weight: number }>;
+  terms: MonitoringTerm[];
   knownSources: Array<{ source_type: string; source_url: string; external_identifier: string | null; metadata: Record<string, MetadataValue> }>;
   maxItems: number;
+  runMetrics?: {
+    braveQueriesExecuted: Array<{ query: string; vertical: Vertical; monitoringTermId?: string }>;
+    searchedMonitoringTermIds: string[];
+  };
 }
 
 export interface Collector {
@@ -49,8 +62,16 @@ export interface RunCounters {
   itemsPrefiltered: number;
   aiItemsProcessed: number;
   signalsCreated: number;
+  signalsDeduplicated: number;
   opportunitiesUpdated: number;
+  opportunitiesCreated: number;
   braveQueriesUsed: number;
+  searchResultsDiscovered: number;
   pagesFetched: number;
+  pageFetchFailures: number;
+  openAiCalls: number;
+  companiesCreated: number;
+  companiesMatched: number;
+  reviewItemsCreated: number;
   errors: Array<{ stage: string; message: string }>;
 }

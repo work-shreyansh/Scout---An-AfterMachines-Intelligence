@@ -12,8 +12,12 @@ export default async function DashboardPage() {
         <Metric label="Priority opportunities" value={counts.priorityOpportunities} />
         <Metric label="Monitored companies" value={counts.monitoredCompanies} />
         <Metric label="Brave queries today" value={counts.latestRun?.brave_queries_used ?? 0} />
+        <Metric label="Results discovered" value={counts.latestRun?.search_results_discovered ?? 0} />
         <Metric label="AI items today" value={counts.latestRun?.ai_items_processed ?? 0} />
         <Metric label="Pages fetched today" value={counts.latestRun?.pages_fetched ?? 0} />
+        <Metric label="Fetch failures" value={counts.latestRun?.page_fetch_failures ?? 0} />
+        <Metric label="Companies created" value={counts.latestRun?.companies_created ?? 0} />
+        <Metric label="Review items" value={counts.latestRun?.review_items_created ?? 0} />
       </section>
       <section className="panel" style={{ marginTop: 16 }}>
         <h2>Latest workflow</h2>

@@ -9,7 +9,7 @@
     "head_sampling_rate": 1
   },
   "vars": {
-    "ENVIRONMENT": "development",
+    "ENVIRONMENT": "production",
     "OPENAI_SIGNAL_MODEL": "gpt-5.6-luna",
     "MAX_BRAVE_QUERIES_PER_DAY": "25",
     "MAX_AI_ITEMS_PER_DAY": "75",
@@ -26,8 +26,10 @@
     {
       "name": "sales-radar-daily-workflow",
       "binding": "SALES_RADAR_DAILY_WORKFLOW",
-      "class_name": "SalesRadarDailyWorkflow",
-      "schedules": ["30 0 * * *"]
+      "class_name": "SalesRadarDailyWorkflow"
     }
-  ]
+  ],
+  "triggers": {
+    "crons": ["30 0 * * *"]
+  }
 }
