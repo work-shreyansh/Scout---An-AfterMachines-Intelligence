@@ -1,5 +1,5 @@
 import { buildSearchQueries, rotateQueries } from "@/lib/radar/queries";
-import { prefilterSource } from "@/lib/radar/filter";
+import { prefilterSource, sourceQualityGate } from "@/lib/radar/filter";
 import type { CollectedItem, Collector, CollectorContext } from "../types";
 import { createExaSearchProvider } from "../search/exa";
 
@@ -27,6 +27,11 @@ export const searchCollector: Collector = {
         const results = await provider.search({ query: query.query, vertical: query.vertical, monitoringTermId: query.monitoringTermId, limit: 5 });
         for (const result of results) {
           const text = `${result.title}\n${result.snippet ?? ""}\n${result.highlights?.join("\n") ?? ""}`;
+          const quality = sourceQualityGate(
+            { sourceUrl: result.url, title: result.title, text },
+            { blockedDomains: context.settings?.blockedDomains, qualityMode: context.settings?.qualityMode }
+          );
+          if (!quality.keep) continue;
           const cheapFilter = prefilterSource({ sourceUrl: result.url, title: result.title, text }, context.terms);
           if (!cheapFilter.keep) continue;
           items.push({
@@ -49,7 +54,8 @@ export const searchCollector: Collector = {
               provider_score: result.score ?? null,
               provider_author: result.author ?? null,
               cheap_filter_score: cheapFilter.score,
-              cheap_filter_reasons: cheapFilter.reasons.join(", ")
+              cheap_filter_reasons: cheapFilter.reasons.join(", "),
+              source_quality_reasons: quality.reasons.join(", ")
             }
           });
           if (items.length >= context.maxItems) break;

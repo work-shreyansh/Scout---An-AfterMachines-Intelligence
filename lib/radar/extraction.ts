@@ -31,7 +31,14 @@ export function validateExtractedSignal(sourceText: string, value: unknown): { o
   return { ok: true, signal: parsed.data };
 }
 
-export function buildExtractionPrompt(sourceText: string): string {
+export interface ExtractionPromptInstructions {
+  goodSignal?: string;
+  rejectRules?: string;
+  companyFields?: string;
+  outreachContext?: string;
+}
+
+export function buildExtractionPrompt(sourceText: string, instructions: ExtractionPromptInstructions = {}): string {
   return [
     "Use only supplied source text.",
     "Do not use outside knowledge.",
@@ -43,6 +50,18 @@ export function buildExtractionPrompt(sourceText: string): string {
     "Use null when evidence does not support a field.",
     "Never return generic placeholders.",
     "Never calculate opportunity score.",
+    "",
+    "User-tuned definition of a good signal:",
+    instructions.goodSignal?.trim() || "Company-specific operational pain or workflow evidence that could plausibly be automated.",
+    "",
+    "User-tuned rejection rules:",
+    instructions.rejectRules?.trim() || "Reject weak, generic, or non-company-specific evidence.",
+    "",
+    "User-tuned company fields:",
+    instructions.companyFields?.trim() || "Extract company identity, pain, likely buyer, why now, and next action when supported.",
+    "",
+    "User-tuned outreach context:",
+    instructions.outreachContext?.trim() || "Keep output useful for B2B founder-led research and outreach.",
     "",
     "Source text:",
     sourceText

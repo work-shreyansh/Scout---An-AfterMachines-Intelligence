@@ -16,6 +16,24 @@ export interface Env {
   SALES_RADAR_DAILY_WORKFLOW: Workflow;
 }
 
+export interface AutomationSettings {
+  dailySignalGoalMin: number;
+  dailySignalGoalMax: number;
+  runIntensity: "careful" | "balanced" | "wide";
+  qualityMode: "strict" | "balanced" | "exploratory";
+  maxSearchQueriesPerDay: number;
+  maxAiItemsPerDay: number;
+  maxPagesFetchedPerDay: number;
+  maxSourceTextChars: number;
+  activeVerticals: Vertical[];
+  blockedDomains: string[];
+  preferredSources: string[];
+  promptGoodSignal: string;
+  promptRejectRules: string;
+  promptCompanyFields: string;
+  promptOutreachContext: string;
+}
+
 export type MetadataValue = string | number | boolean | null;
 
 export interface MonitoringTerm {
@@ -46,6 +64,7 @@ export interface CollectorContext {
   terms: MonitoringTerm[];
   knownSources: Array<{ source_type: string; source_url: string; external_identifier: string | null; metadata: Record<string, MetadataValue> }>;
   maxItems: number;
+  settings?: AutomationSettings;
   runMetrics?: {
     searchQueriesExecuted: Array<{ query: string; vertical: Vertical; monitoringTermId?: string; provider: string }>;
     searchedMonitoringTermIds: string[];

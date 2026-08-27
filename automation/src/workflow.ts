@@ -7,6 +7,7 @@ import { loadLimits } from "./config";
 import { archiveEvidence } from "./storage/r2";
 import {
   createAutomationSupabase,
+  loadAutomationSettings,
   insertRun,
   loadCompanyRecords,
   loadMonitoringTerms,
@@ -17,7 +18,7 @@ import {
 import { fetchReadableWebpage } from "./fetching/webpage";
 import { extractSignal } from "./extraction/openai";
 import { detectCollision, scoreOpportunity } from "@/lib/radar/scoring";
-import type { CollectedItem, CollectorContext, Env, MonitoringTerm, RunCounters } from "./types";
+import type { AutomationSettings, CollectedItem, CollectorContext, Env, MonitoringTerm, RunCounters } from "./types";
 
 interface WorkflowPayload {
   synthetic?: boolean;
@@ -27,11 +28,18 @@ interface WorkflowPayload {
 
 interface DiscoveredContext {
   limits: ReturnType<typeof loadLimits>;
+  settings: AutomationSettings | null;
   terms: MonitoringTerm[];
   collected: CollectedItem[];
   searchQueriesExecuted: Array<{ query: string; vertical: NonNullable<CollectedItem["vertical"]>; monitoringTermId?: string; provider: string }>;
   searchedMonitoringTermIds: string[];
   searchErrors: Array<{ provider: string; query: string; message: string }>;
+}
+
+interface StoreResult {
+  stored: boolean;
+  companyIds: string[];
+  reason?: string;
 }
 
 type Survivor = ReturnType<typeof prefilterItems>[number];
@@ -45,6 +53,8 @@ type ArchivedSurvivor = Survivor & {
   contentType: string | null;
   fetchError: string | null;
 };
+
+const MAX_EXTRACTION_TEXT_CHARS = 4000;
 
 function emptyCounters(): RunCounters {
   return {
@@ -76,9 +86,11 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
     });
 
     const context = await step.do<DiscoveredContext>("discover", { retries: { limit: 2, delay: "15 seconds", backoff: "exponential" }, timeout: "10 minutes" }, async () => {
-      const limits = loadLimits(this.env);
+      const settings = await loadAutomationSettings(this.env);
+      const limits = loadLimits(this.env, settings);
       const supabase = createAutomationSupabase(this.env);
-      const terms = await loadMonitoringTerms(this.env);
+      const allTerms = await loadMonitoringTerms(this.env);
+      const terms = settings?.activeVerticals?.length ? allTerms.filter((term) => settings.activeVerticals.includes(term.vertical)) : allTerms;
       const knownSources = supabase
         ? ((await supabase.from("company_sources").select("source_type,source_url,external_identifier,metadata").eq("active", true)).data ?? [])
         : [];
@@ -88,6 +100,7 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
         terms,
         knownSources: knownSources as CollectorContext["knownSources"],
         maxItems: limits.maxPagesFetchedPerDay,
+        settings: settings ?? undefined,
         runMetrics
       };
       const collected: CollectedItem[] = [];
@@ -109,6 +122,7 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
       counters.errors.push(...runMetrics.searchErrors.map((error) => ({ stage: `search:${error.provider}`, message: `${error.query}: ${error.message}` })));
       return {
         limits,
+        settings,
         terms,
         collected,
         searchQueriesExecuted: runMetrics.searchQueriesExecuted,
@@ -122,7 +136,8 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
         env: this.env,
         terms: context.terms,
         knownSources: [],
-        maxItems: context.limits.maxPagesFetchedPerDay
+        maxItems: context.limits.maxPagesFetchedPerDay,
+        settings: context.settings ?? undefined
       };
       const seen = new Set<string>();
       const filtered = prefilterItems(context.collected, collectorContext).filter(({ item, result }) => {
@@ -202,9 +217,9 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
                 urgency_present: true,
                 recommended_solution_category: "finance_operations_automation",
                 confidence: 0.93
-              }
+          }
             }
-          : await safeExtractSignal(this.env, row.text);
+          : await safeExtractSignal(this.env, row.text.slice(0, MAX_EXTRACTION_TEXT_CHARS), context.settings);
         counters.aiItemsProcessed += 1;
         if (!event.payload?.synthetic && this.env.OPENAI_API_KEY) counters.openAiCalls += 1;
         results.push({ ...row, extraction: result });
@@ -212,10 +227,11 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
       return results;
     });
 
-    await step.do("validate-and-store", async () => {
+    const stored = await step.do<StoreResult>("validate-and-store", async () => {
       const supabase = createAutomationSupabase(this.env);
-      if (!supabase) return { stored: false, reason: "supabase_env_missing" };
+      if (!supabase) return { stored: false, companyIds: [], reason: "supabase_env_missing" };
       const companies = await loadCompanyRecords(supabase);
+      const touchedCompanyIds = new Set<string>();
       for (const row of extracted) {
         const { data: sourceItem, error: sourceError } = await supabase
           .from("source_items")
@@ -289,6 +305,7 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
           continue;
         }
         if (!company) continue;
+        touchedCompanyIds.add(company.id as string);
         if (resolution.status === "matched") counters.companiesMatched += 1;
         else counters.companiesCreated += 1;
         await supabase.from("source_items").update({ company_id: company.id, processing_status: "accepted" }).eq("id", sourceItem.id);
@@ -331,23 +348,41 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
       }
       await touchMonitoringTerms(this.env, context.searchedMonitoringTermIds);
       await recordSearchQueries(this.env, context.searchQueriesExecuted);
-      return { stored: true };
+      return { stored: true, companyIds: [...touchedCompanyIds] };
     });
 
     await step.do("score-opportunities", async () => {
       const supabase = createAutomationSupabase(this.env);
       if (!supabase) return { scored: false };
+      const companyIds = [...new Set(stored.companyIds)];
+      if (companyIds.length === 0) return { scored: true, reason: "no_companies_touched" };
       const { data: signals } = await supabase
         .from("signals")
         .select("id,company_id,source_item_id,vertical,manual_work_present,urgency_present,confidence,discovered_at,signal_type,observed_fact,pain_category,metadata")
+        .in("company_id", companyIds)
         .gte("discovered_at", new Date(Date.now() - 45 * 86400000).toISOString());
+      const { data: companyRows, error: companyRowsError } = await supabase.from("companies").select("id,domain").in("id", companyIds);
+      if (companyRowsError) {
+        counters.errors.push({ stage: "company_lookup", message: companyRowsError.message });
+        return { scored: false };
+      }
+      const companyDomains = new Map((companyRows ?? []).map((company) => [company.id as string, company.domain as string | null]));
+      const { data: opportunities, error: opportunitiesError } = await supabase
+        .from("opportunities")
+        .select("id,company_id")
+        .eq("active", true)
+        .in("company_id", companyIds);
+      if (opportunitiesError) {
+        counters.errors.push({ stage: "opportunity_lookup", message: opportunitiesError.message });
+        return { scored: false };
+      }
+      const activeOpportunityByCompany = new Map((opportunities ?? []).map((opportunity) => [opportunity.company_id as string, opportunity.id as string]));
       const byCompany = new Map<string, typeof signals>();
       for (const signal of signals ?? []) {
         byCompany.set(signal.company_id, [...(byCompany.get(signal.company_id) ?? []), signal]);
       }
       for (const [companyId, companySignals] of byCompany) {
         if (!companySignals?.length) continue;
-        const { data: company } = await supabase.from("companies").select("domain").eq("id", companyId).single();
         const bestSignal = [...companySignals].sort((a, b) => Number(b.confidence) - Number(a.confidence))[0];
         const collision = detectCollision(companySignals.map((signal) => ({
           id: signal.id,
@@ -365,7 +400,7 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
           independentSignalTypes: [...new Set(companySignals.map((signal) => signal.signal_type))],
           sourceCount: companySignals.length,
           observedAt: new Date(companySignals[0].discovered_at),
-          companyHasDomain: Boolean(company?.domain),
+          companyHasDomain: Boolean(companyDomains.get(companyId)),
           likelyBuyerKnown: Boolean(likelyBuyer)
         });
         const opportunityValues = {
@@ -390,15 +425,15 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
           last_detected_at: bestSignal.discovered_at,
           active: true
         };
-        const { data: existingOpportunity } = await supabase.from("opportunities").select("id").eq("company_id", companyId).eq("active", true).maybeSingle();
-        const { data: opportunity, error: opportunityError } = existingOpportunity
-          ? await supabase.from("opportunities").update(opportunityValues).eq("id", existingOpportunity.id).select("id").single()
+        const existingOpportunityId = activeOpportunityByCompany.get(companyId);
+        const { data: opportunity, error: opportunityError } = existingOpportunityId
+          ? await supabase.from("opportunities").update(opportunityValues).eq("id", existingOpportunityId).select("id").single()
           : await supabase.from("opportunities").insert(opportunityValues).select("id").single();
         if (opportunityError) {
           counters.errors.push({ stage: "opportunity_upsert", message: opportunityError.message });
           continue;
         }
-        if (existingOpportunity) counters.opportunitiesUpdated += 1;
+        if (existingOpportunityId) counters.opportunitiesUpdated += 1;
         else counters.opportunitiesCreated += 1;
         if (opportunity) {
           for (const signal of companySignals) {
@@ -454,9 +489,14 @@ async function enqueueReview(
   });
 }
 
-async function safeExtractSignal(env: Env, text: string): ReturnType<typeof extractSignal> {
+async function safeExtractSignal(env: Env, text: string, settings: AutomationSettings | null): ReturnType<typeof extractSignal> {
   try {
-    return await extractSignal(env, text);
+    return await extractSignal(env, text, settings ? {
+      goodSignal: settings.promptGoodSignal,
+      rejectRules: settings.promptRejectRules,
+      companyFields: settings.promptCompanyFields,
+      outreachContext: settings.promptOutreachContext
+    } : undefined);
   } catch (error) {
     return { ok: false as const, reason: error instanceof Error ? error.message : "openai_request_failed" };
   }

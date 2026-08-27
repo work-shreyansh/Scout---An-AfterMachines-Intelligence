@@ -11,6 +11,7 @@ const nav = [
   ["Dashboard", "/dashboard"],
   ["Signals", "/signals"],
   ["Opportunities", "/opportunities"],
+  ["Control Room", "/control-room"],
   ["Companies", "/companies"],
   ["Monitoring", "/monitoring"],
   ["Runs", "/runs"],

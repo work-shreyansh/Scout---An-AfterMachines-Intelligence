@@ -226,11 +226,18 @@ th {
 
 input,
 select,
-button {
+button,
+textarea {
   border: 1px solid var(--line);
   border-radius: 6px;
   font: inherit;
   padding: 10px 12px;
+}
+
+textarea {
+  min-height: 92px;
+  resize: vertical;
+  width: 100%;
 }
 
 button {
@@ -247,7 +254,8 @@ button:hover {
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible {
   outline: 2px solid #2f8d74;
   outline-offset: 2px;
 }
@@ -319,6 +327,181 @@ select:focus-visible {
   margin: 0;
 }
 
+.control-room {
+  display: grid;
+  gap: 16px;
+}
+
+.section-heading {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.section-heading h2,
+.signal-card h2,
+.signal-card h3 {
+  margin: 0;
+}
+
+.section-heading p {
+  margin: 0;
+}
+
+.settings-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+}
+
+.settings-grid.two {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  margin-top: 12px;
+}
+
+.settings-grid label,
+.prompt-stack label,
+.notes-field {
+  color: var(--muted);
+  display: grid;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 6px;
+}
+
+.settings-grid input,
+.settings-grid select,
+.settings-grid textarea,
+.prompt-stack textarea,
+.notes-field textarea {
+  color: var(--text);
+  font-weight: 400;
+}
+
+.checkbox-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.check-pill {
+  align-items: center;
+  background: #f8faf9;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  display: inline-flex;
+  gap: 7px;
+  padding: 8px 11px;
+}
+
+.prompt-stack {
+  display: grid;
+  gap: 12px;
+}
+
+.notes-field {
+  margin-top: 12px;
+}
+
+.form-footer {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin-top: 14px;
+}
+
+.signals-list {
+  display: grid;
+  gap: 14px;
+}
+
+.signal-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 300px);
+  padding: 18px;
+}
+
+.signal-main {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.signal-main h2 {
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.signal-main h3 {
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.signal-main p {
+  line-height: 1.45;
+  margin: 0;
+}
+
+.signal-topline {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.company-line {
+  color: var(--muted);
+}
+
+.company-line a {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+blockquote {
+  border-left: 1px solid var(--accent);
+  color: #303536;
+  line-height: 1.45;
+  margin: 2px 0;
+  padding: 0 0 0 12px;
+}
+
+.signal-side {
+  background: #f8faf9;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+
+.signal-side strong,
+.signal-side p {
+  display: block;
+  margin: 4px 0 0;
+}
+
+.field-label {
+  color: var(--muted);
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.status-form {
+  display: grid;
+  gap: 8px;
+}
+
+.empty-state {
+  text-align: left;
+}
+
 .evidence-row {
   align-items: center;
   border-top: 1px solid var(--line);
@@ -386,5 +569,14 @@ select:focus-visible {
 
   .opportunity-grid {
     grid-template-columns: 1fr;
+  }
+
+  .signal-card {
+    grid-template-columns: 1fr;
+  }
+
+  .form-footer {
+    align-items: stretch;
+    flex-direction: column;
   }
 }

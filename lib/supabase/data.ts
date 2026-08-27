@@ -128,3 +128,90 @@ export async function fetchOpportunities(): Promise<OpportunityViewRow[]> {
   if (error) return [];
   return (data ?? []) as unknown as OpportunityViewRow[];
 }
+
+export interface SignalViewRow {
+  id: string;
+  discovered_at: string;
+  vertical: string;
+  signal_type: string;
+  headline: string | null;
+  evidence_quote: string;
+  observed_fact: string | null;
+  confidence: number;
+  status: string;
+  metadata: {
+    evidence_summary?: string | null;
+    automation_opportunity?: string | null;
+    likely_buyer_title?: string | null;
+    why_now?: string | null;
+    recommended_next_action?: string | null;
+    is_synthetic?: boolean | string | null;
+  } | null;
+  company: {
+    canonical_name: string;
+    domain: string | null;
+    vertical: string | null;
+  } | null;
+  source_item: {
+    source_url: string;
+    title: string | null;
+  } | null;
+}
+
+export async function fetchSignals(): Promise<SignalViewRow[]> {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from("signals")
+    .select(`
+      id,
+      discovered_at,
+      vertical,
+      signal_type,
+      headline,
+      evidence_quote,
+      observed_fact,
+      confidence,
+      status,
+      metadata,
+      company:companies(canonical_name,domain,vertical),
+      source_item:source_items(source_url,title)
+    `)
+    .order("discovered_at", { ascending: false })
+    .limit(100);
+  if (error) return [];
+  return (data ?? []) as unknown as SignalViewRow[];
+}
+
+export interface AutomationSettingsRow {
+  id: string;
+  daily_signal_goal_min: number;
+  daily_signal_goal_max: number;
+  run_intensity: string;
+  quality_mode: string;
+  max_search_queries_per_day: number;
+  max_ai_items_per_day: number;
+  max_pages_fetched_per_day: number;
+  max_source_text_chars: number;
+  active_verticals: string[];
+  blocked_domains: string[];
+  preferred_sources: string[];
+  prompt_good_signal: string;
+  prompt_reject_rules: string;
+  prompt_company_fields: string;
+  prompt_outreach_context: string;
+  notes: string;
+  updated_at: string;
+}
+
+export async function fetchAutomationSettings(): Promise<AutomationSettingsRow | null> {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from("automation_settings")
+    .select("*")
+    .eq("id", "default")
+    .maybeSingle();
+  if (error) return null;
+  return data as AutomationSettingsRow | null;
+}

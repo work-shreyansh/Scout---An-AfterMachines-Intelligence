@@ -12,10 +12,10 @@
     "ENVIRONMENT": "production",
     "SEARCH_PROVIDER": "exa",
     "OPENAI_SIGNAL_MODEL": "gpt-5.6-luna",
-    "MAX_SEARCH_QUERIES_PER_DAY": "1",
-    "MAX_AI_ITEMS_PER_DAY": "2",
-    "MAX_PAGES_FETCHED_PER_DAY": "2",
-    "MAX_SOURCE_TEXT_CHARS": "30000"
+    "MAX_SEARCH_QUERIES_PER_DAY": "3",
+    "MAX_AI_ITEMS_PER_DAY": "4",
+    "MAX_PAGES_FETCHED_PER_DAY": "4",
+    "MAX_SOURCE_TEXT_CHARS": "10000"
   },
   "r2_buckets": [
     {

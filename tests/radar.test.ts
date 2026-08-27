@@ -4,9 +4,9 @@ import { collectWithIsolation } from "../lib/radar/collector";
 import { COLLISION_WINDOW_DAYS } from "../lib/radar/constants";
 import { signalDecay } from "../lib/radar/decay";
 import { validateExtractedSignal } from "../lib/radar/extraction";
-import { prefilterSource } from "../lib/radar/filter";
+import { prefilterSource, sourceQualityGate } from "../lib/radar/filter";
 import { canonicalizeUrl, evidenceQuoteExists, normalizeDomain, normalizeTerm, sha256Hex } from "../lib/radar/normalize";
-import { rotateQueries } from "../lib/radar/queries";
+import { buildSearchQueries, rotateQueries } from "../lib/radar/queries";
 import { resolveCompany } from "../lib/radar/resolution";
 import { detectCollision, scoreOpportunity } from "../lib/radar/scoring";
 import { MONITORING_TERM_SEEDS } from "../lib/radar/taxonomy";
@@ -46,6 +46,37 @@ describe("prefilter", () => {
     );
     expect(result.keep).toBe(true);
     expect(result.reasons).toContain("manual_work_phrase");
+  });
+
+  it("rejects generic job-description content before AI spend", () => {
+    const result = sourceQualityGate({
+      sourceUrl: "https://hiring.monster.com/resources/job-descriptions/administrative/accounts-payable-clerk/",
+      title: "Accounts Payable Clerk Job Description Template",
+      text: "Use this template to write a job description."
+    });
+    expect(result).toEqual({ keep: false, reasons: ["generic_job_content"] });
+  });
+
+  it("rejects broad listing boards before AI spend", () => {
+    const result = sourceQualityGate({
+      sourceUrl: "https://www.jobbank.gc.ca/jobsearch/jobposting/49653409",
+      title: "bookkeeper - Altona, MB - Job posting - Job Bank",
+      text: "Posted by a licensed third-party for Employer details PIZZA HAVEN."
+    });
+    expect(result).toEqual({ keep: false, reasons: ["listing_board_source"] });
+  });
+
+  it("keeps ATS and company careers evidence", () => {
+    expect(sourceQualityGate({
+      sourceUrl: "https://boards.greenhouse.io/acme/jobs/123",
+      title: "Reconciliation Analyst",
+      text: "Apply for this role."
+    }).keep).toBe(true);
+    expect(sourceQualityGate({
+      sourceUrl: "https://acme.com/careers/reconciliation-analyst",
+      title: "Reconciliation Analyst",
+      text: "We are hiring."
+    }).keep).toBe(true);
   });
 });
 
@@ -146,6 +177,12 @@ describe("scoring and collision", () => {
 });
 
 describe("budgets and query rotation", () => {
+  it("generates company-evidence-biased search queries", () => {
+    const queries = buildSearchQueries([{ vertical: "finance", termType: "pain_keyword", term: "accounts payable clerk", weight: 9 }]);
+    expect(queries.map((record) => record.query).join("\n")).toContain("greenhouse.io");
+    expect(queries.every((record) => !record.query.includes('"accounts payable clerk"') || /hiring|careers|greenhouse|lever|ashby|workable/i.test(record.query))).toBe(true);
+  });
+
   it("enforces search daily budget", () => {
     expect(canSpend({ used: 24, limit: 25 })).toBe(true);
     expect(canSpend({ used: 25, limit: 25 })).toBe(false);

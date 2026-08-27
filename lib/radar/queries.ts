@@ -17,7 +17,15 @@ export function buildSearchQueries(terms: QueryTerm[]): SearchQueryRecord[] {
     .filter((term) => term.termType !== "job_title" || term.weight >= 8)
     .flatMap((term) => {
       const base = `"${term.term}"`;
-      const variants = term.termType === "pain_keyword" ? [base, `${base} company careers`] : [`${base} hiring`];
+      const variants = term.termType === "pain_keyword"
+        ? [
+            `${base} ("hiring" OR "careers" OR "job") -"job description" -template -salary`,
+            `${base} ("greenhouse.io" OR "lever.co" OR "ashbyhq.com" OR "workable.com")`
+          ]
+        : [
+            `${base} ("greenhouse.io" OR "lever.co" OR "ashbyhq.com" OR "workable.com")`,
+            `${base} ("hiring" OR "careers") -"job description" -template -salary`
+          ];
       return variants.map((query) => ({
         query,
         vertical: term.vertical,
