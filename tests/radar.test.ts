@@ -146,7 +146,7 @@ describe("scoring and collision", () => {
 });
 
 describe("budgets and query rotation", () => {
-  it("enforces Brave daily budget", () => {
+  it("enforces search daily budget", () => {
     expect(canSpend({ used: 24, limit: 25 })).toBe(true);
     expect(canSpend({ used: 25, limit: 25 })).toBe(false);
     expect(spend({ used: 24, limit: 25 })).toEqual({ used: 25, limit: 25 });
@@ -160,7 +160,7 @@ describe("budgets and query rotation", () => {
     expect(canSpend({ used: 149, limit: 150 }, 2)).toBe(false);
   });
 
-  it("caps Brave query rotation", () => {
+  it("caps search query rotation", () => {
     const selected = rotateQueries([
       { query: "a", vertical: "finance", lastRunAt: null, runCount: 0, weight: 9 },
       { query: "b", vertical: "edtech", lastRunAt: null, runCount: 0, weight: 9 },

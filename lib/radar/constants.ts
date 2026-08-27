@@ -5,7 +5,7 @@ export type VerticalOrUnknown = Vertical | "unknown";
 export const TERM_TYPES = ["job_title", "pain_keyword", "trigger_keyword"] as const;
 export type TermType = (typeof TERM_TYPES)[number];
 
-export const SOURCE_TYPES = ["greenhouse", "ashby", "lever", "brave", "web", "synthetic"] as const;
+export const SOURCE_TYPES = ["greenhouse", "ashby", "lever", "search", "web", "synthetic"] as const;
 export type SourceType = (typeof SOURCE_TYPES)[number];
 
 export const SIGNAL_STATUSES = ["candidate", "accepted", "rejected", "needs_review"] as const;
@@ -39,7 +39,7 @@ export const DECAY_WINDOWS = [
 ] as const;
 
 export const DEFAULT_LIMITS = {
-  maxBraveQueriesPerDay: 25,
+  maxSearchQueriesPerDay: 25,
   maxAiItemsPerDay: 75,
   maxPagesFetchedPerDay: 150,
   maxSourceTextChars: 30000

@@ -52,14 +52,14 @@ create table if not exists public.search_queries (
   id uuid primary key default gen_random_uuid(),
   vertical text not null check (vertical in ('finance', 'edtech', 'medtech')),
   query text not null,
-  query_type text not null,
+  search_provider text not null default 'exa',
   active boolean not null default true,
   last_run_at timestamptz,
   run_count integer not null default 0,
   metadata jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (vertical, query)
+  unique (vertical, query, search_provider)
 );
 
 create table if not exists public.source_items (
@@ -162,7 +162,7 @@ create table if not exists public.collector_runs (
   signals_deduplicated integer not null default 0,
   opportunities_updated integer not null default 0,
   opportunities_created integer not null default 0,
-  brave_queries_used integer not null default 0,
+  search_queries_used integer not null default 0,
   search_results_discovered integer not null default 0,
   pages_fetched integer not null default 0,
   page_fetch_failures integer not null default 0,
@@ -250,22 +250,40 @@ create policy "authenticated read collector_runs" on public.collector_runs for s
 create policy "authenticated read entity_review_queue" on public.entity_review_queue for select to authenticated using (true);
 create policy "authenticated update entity_review_queue" on public.entity_review_queue for update to authenticated using (true) with check (true);
 
-create or replace function public.record_search_query_run(query_text text, query_vertical text)
+create or replace function public.record_search_query_run(query_text text, query_vertical text, query_provider text default 'exa')
 returns void
 language plpgsql
 security definer
 set search_path = public
 as $$
 begin
-  insert into public.search_queries (vertical, query, query_type, active, last_run_at, run_count)
-  values (query_vertical, query_text, 'brave', true, now(), 1)
-  on conflict (vertical, query)
-  do update set
-    last_run_at = excluded.last_run_at,
-    run_count = public.search_queries.run_count + 1,
-    updated_at = now();
+  update public.search_queries
+  set
+    last_run_at = now(),
+    run_count = run_count + 1,
+    updated_at = now()
+  where vertical = query_vertical
+    and query = query_text
+    and search_provider = query_provider;
+
+  if found then
+    return;
+  end if;
+
+  insert into public.search_queries (vertical, query, search_provider, active, last_run_at, run_count)
+  values (query_vertical, query_text, query_provider, true, now(), 1);
+exception
+  when unique_violation then
+  update public.search_queries
+  set
+    last_run_at = now(),
+    run_count = run_count + 1,
+    updated_at = now(),
+    search_provider = query_provider
+  where vertical = query_vertical
+    and query = query_text;
 end;
 $$;
 
-revoke all on function public.record_search_query_run(text, text) from public;
-grant execute on function public.record_search_query_run(text, text) to service_role;
+revoke all on function public.record_search_query_run(text, text, text) from public;
+grant execute on function public.record_search_query_run(text, text, text) to service_role;

@@ -1,8 +1,9 @@
+import type { Vertical } from "./constants";
 import type { MonitoringTermSeed } from "./taxonomy";
 
 export interface SearchQueryRecord {
   query: string;
-  vertical: string;
+  vertical: Vertical;
   lastRunAt: Date | null;
   runCount: number;
   weight: number;

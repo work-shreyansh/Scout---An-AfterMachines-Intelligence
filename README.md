@@ -10,7 +10,7 @@ Supabase Postgres + Auth
 Cloudflare Workflow automation
 Cloudflare R2 evidence snapshots
 OpenAI structured extraction
-Brave Search broad discovery
+Exa search discovery
 ```
 
 Daily schedule target:
@@ -205,7 +205,7 @@ Steps:
 Local env variable:
 
 ```text
-MAX_BRAVE_QUERIES_PER_DAY=25
+MAX_SEARCH_QUERIES_PER_DAY=25
 ```
 
 Cloudflare config default:
@@ -227,7 +227,7 @@ automation/wrangler.jsonc
 Current schedule:
 
 ```json
-"schedules": ["30 0 * * *"]
+"triggers": { "crons": ["30 0 * * *"] }
 ```
 
 Meaning:
@@ -263,9 +263,10 @@ SUPABASE_URL=
 SUPABASE_SECRET_KEY=
 OPENAI_API_KEY=
 OPENAI_SIGNAL_MODEL=gpt-5.6-luna
-BRAVE_SEARCH_API_KEY=
+SEARCH_API_KEY=
+SEARCH_PROVIDER=exa
 CLOUDFLARE_API_TOKEN=
-MAX_BRAVE_QUERIES_PER_DAY=25
+MAX_SEARCH_QUERIES_PER_DAY=25
 MAX_AI_ITEMS_PER_DAY=75
 MAX_PAGES_FETCHED_PER_DAY=150
 MAX_SOURCE_TEXT_CHARS=30000
@@ -277,7 +278,7 @@ Cloudflare secrets:
 wrangler secret put SUPABASE_URL --config automation/wrangler.jsonc
 wrangler secret put SUPABASE_SECRET_KEY --config automation/wrangler.jsonc
 wrangler secret put OPENAI_API_KEY --config automation/wrangler.jsonc
-wrangler secret put BRAVE_SEARCH_API_KEY --config automation/wrangler.jsonc
+wrangler secret put SEARCH_API_KEY --config automation/wrangler.jsonc
 ```
 
 Non-interactive Cloudflare commands also need `CLOUDFLARE_API_TOKEN` in the shell or CI secret store.
@@ -289,4 +290,4 @@ NEXT_PUBLIC_SUPABASE_URL
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 ```
 
-Never use `NEXT_PUBLIC_` for service keys, OpenAI keys, Brave keys, or Cloudflare secrets.
+Never use `NEXT_PUBLIC_` for service keys, OpenAI keys, search provider keys, or Cloudflare secrets.

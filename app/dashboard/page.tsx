@@ -11,7 +11,7 @@ export default async function DashboardPage() {
         <Metric label="Rejected signals" value={counts.rejectedSignals} />
         <Metric label="Priority opportunities" value={counts.priorityOpportunities} />
         <Metric label="Monitored companies" value={counts.monitoredCompanies} />
-        <Metric label="Brave queries today" value={counts.latestRun?.brave_queries_used ?? 0} />
+        <Metric label="Search queries today" value={counts.latestRun?.search_queries_used ?? 0} />
         <Metric label="Results discovered" value={counts.latestRun?.search_results_discovered ?? 0} />
         <Metric label="AI items today" value={counts.latestRun?.ai_items_processed ?? 0} />
         <Metric label="Pages fetched today" value={counts.latestRun?.pages_fetched ?? 0} />

@@ -26,7 +26,7 @@ export async function fetchDashboardCounts() {
       monitoredCompanies: 0,
       latestRun: null as null | {
         status: string;
-        brave_queries_used: number;
+        search_queries_used: number;
         ai_items_processed: number;
         pages_fetched: number;
         search_results_discovered: number;
@@ -47,7 +47,7 @@ export async function fetchDashboardCounts() {
     supabase.from("companies").select("id", { count: "exact", head: true }),
     supabase
       .from("collector_runs")
-      .select("status, brave_queries_used, ai_items_processed, pages_fetched, search_results_discovered, page_fetch_failures, companies_created, review_items_created")
+      .select("status, search_queries_used, ai_items_processed, pages_fetched, search_results_discovered, page_fetch_failures, companies_created, review_items_created")
       .order("started_at", { ascending: false })
       .limit(1)
       .maybeSingle()

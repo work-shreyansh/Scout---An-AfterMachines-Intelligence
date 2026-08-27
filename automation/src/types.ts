@@ -6,8 +6,9 @@ export interface Env {
   SUPABASE_SECRET_KEY?: string;
   OPENAI_API_KEY?: string;
   OPENAI_SIGNAL_MODEL: string;
-  BRAVE_SEARCH_API_KEY?: string;
-  MAX_BRAVE_QUERIES_PER_DAY: string;
+  SEARCH_PROVIDER?: string;
+  SEARCH_API_KEY?: string;
+  MAX_SEARCH_QUERIES_PER_DAY: string;
   MAX_AI_ITEMS_PER_DAY: string;
   MAX_PAGES_FETCHED_PER_DAY: string;
   MAX_SOURCE_TEXT_CHARS: string;
@@ -46,8 +47,9 @@ export interface CollectorContext {
   knownSources: Array<{ source_type: string; source_url: string; external_identifier: string | null; metadata: Record<string, MetadataValue> }>;
   maxItems: number;
   runMetrics?: {
-    braveQueriesExecuted: Array<{ query: string; vertical: Vertical; monitoringTermId?: string }>;
+    searchQueriesExecuted: Array<{ query: string; vertical: Vertical; monitoringTermId?: string; provider: string }>;
     searchedMonitoringTermIds: string[];
+    searchErrors: Array<{ provider: string; query: string; message: string }>;
   };
 }
 
@@ -65,7 +67,7 @@ export interface RunCounters {
   signalsDeduplicated: number;
   opportunitiesUpdated: number;
   opportunitiesCreated: number;
-  braveQueriesUsed: number;
+  searchQueriesUsed: number;
   searchResultsDiscovered: number;
   pagesFetched: number;
   pageFetchFailures: number;

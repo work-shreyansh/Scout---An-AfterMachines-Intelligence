@@ -13,6 +13,11 @@ export function createAutomationSupabase(env: Env): SupabaseClient | null {
   });
 }
 
+function throwSupabaseError(stage: string, error: { message?: string; code?: string; details?: string; hint?: string }): never {
+  const parts = [error.message, error.code, error.details, error.hint].filter(Boolean);
+  throw new Error(`${stage}: ${parts.join(" | ") || "supabase_error"}`);
+}
+
 export async function insertRun(env: Env, workflowInstanceId: string | null): Promise<string | null> {
   const supabase = createAutomationSupabase(env);
   if (!supabase) return null;
@@ -21,7 +26,7 @@ export async function insertRun(env: Env, workflowInstanceId: string | null): Pr
     .insert({ workflow_instance_id: workflowInstanceId, status: "running" })
     .select("id")
     .single();
-  if (error) throw error;
+  if (error) throwSupabaseError("collector_run_insert_failed", error);
   return data.id as string;
 }
 
@@ -30,7 +35,7 @@ export async function updateRun(env: Env, runId: string | null, values: Record<s
   const supabase = createAutomationSupabase(env);
   if (!supabase) return;
   const { error } = await supabase.from("collector_runs").update(values).eq("id", runId);
-  if (error) throw error;
+  if (error) throwSupabaseError("collector_run_update_failed", error);
 }
 
 export async function loadMonitoringTerms(env: Env): Promise<MonitoringTerm[]> {
@@ -40,7 +45,7 @@ export async function loadMonitoringTerms(env: Env): Promise<MonitoringTerm[]> {
     .from("monitoring_terms")
     .select("id,vertical,term_type,term,weight,last_searched_at")
     .eq("active", true);
-  if (error) throw error;
+  if (error) throwSupabaseError("monitoring_terms_load_failed", error);
   if (!data?.length) return MONITORING_TERM_SEEDS;
   return data.map((row) => ({
     id: row.id as string,
@@ -57,10 +62,10 @@ export async function touchMonitoringTerms(env: Env, ids: string[]): Promise<voi
   const uniqueIds = [...new Set(ids.filter(Boolean))];
   if (!supabase || uniqueIds.length === 0) return;
   const { error } = await supabase.from("monitoring_terms").update({ last_searched_at: new Date().toISOString() }).in("id", uniqueIds);
-  if (error) throw error;
+  if (error) throwSupabaseError("monitoring_terms_touch_failed", error);
 }
 
-export async function recordSearchQueries(env: Env, queries: Array<{ query: string; vertical: Vertical }>): Promise<void> {
+export async function recordSearchQueries(env: Env, queries: Array<{ query: string; vertical: Vertical; provider?: string }>): Promise<void> {
   const supabase = createAutomationSupabase(env);
   if (!supabase) return;
   const seen = new Set<string>();
@@ -68,14 +73,18 @@ export async function recordSearchQueries(env: Env, queries: Array<{ query: stri
     const key = `${record.vertical}:${record.query}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const { error } = await supabase.rpc("record_search_query_run", { query_text: record.query, query_vertical: record.vertical });
-    if (error) throw error;
+    const { error } = await supabase.rpc("record_search_query_run", {
+      query_text: record.query,
+      query_vertical: record.vertical,
+      query_provider: record.provider ?? "exa"
+    });
+    if (error) throwSupabaseError("search_query_record_failed", error);
   }
 }
 
 export async function loadCompanyRecords(supabase: SupabaseClient): Promise<CompanyRecord[]> {
   const { data, error } = await supabase.from("companies").select("id,canonical_name,normalized_name,domain,ats_identifier");
-  if (error) throw error;
+  if (error) throwSupabaseError("company_records_load_failed", error);
   return (data ?? []).map((company) => ({
     id: company.id as string,
     canonicalName: company.canonical_name as string,

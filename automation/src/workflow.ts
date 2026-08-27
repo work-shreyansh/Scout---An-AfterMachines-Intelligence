@@ -29,8 +29,9 @@ interface DiscoveredContext {
   limits: ReturnType<typeof loadLimits>;
   terms: MonitoringTerm[];
   collected: CollectedItem[];
-  braveQueriesExecuted: Array<{ query: string; vertical: NonNullable<CollectedItem["vertical"]>; monitoringTermId?: string }>;
+  searchQueriesExecuted: Array<{ query: string; vertical: NonNullable<CollectedItem["vertical"]>; monitoringTermId?: string; provider: string }>;
   searchedMonitoringTermIds: string[];
+  searchErrors: Array<{ provider: string; query: string; message: string }>;
 }
 
 type Survivor = ReturnType<typeof prefilterItems>[number];
@@ -55,7 +56,7 @@ function emptyCounters(): RunCounters {
     signalsDeduplicated: 0,
     opportunitiesUpdated: 0,
     opportunitiesCreated: 0,
-    braveQueriesUsed: 0,
+    searchQueriesUsed: 0,
     searchResultsDiscovered: 0,
     pagesFetched: 0,
     pageFetchFailures: 0,
@@ -81,7 +82,7 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
       const knownSources = supabase
         ? ((await supabase.from("company_sources").select("source_type,source_url,external_identifier,metadata").eq("active", true)).data ?? [])
         : [];
-      const runMetrics: NonNullable<CollectorContext["runMetrics"]> = { braveQueriesExecuted: [], searchedMonitoringTermIds: [] };
+      const runMetrics: NonNullable<CollectorContext["runMetrics"]> = { searchQueriesExecuted: [], searchedMonitoringTermIds: [], searchErrors: [] };
       const collectorContext: CollectorContext = {
         env: this.env,
         terms,
@@ -91,24 +92,28 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
       };
       const collected: CollectedItem[] = [];
       if (event.payload?.synthetic) collected.push(syntheticItem());
-      for (const collector of collectors) {
-        try {
-          const remaining = limits.maxPagesFetchedPerDay - collected.length;
-          if (remaining <= 0) break;
-          collected.push(...(await collector.collect({ ...collectorContext, maxItems: remaining })));
-        } catch (error) {
-          counters.errors.push({ stage: `collector:${collector.name}`, message: error instanceof Error ? error.message : "unknown_error" });
+      if (!event.payload?.synthetic) {
+        for (const collector of collectors) {
+          try {
+            const remaining = limits.maxPagesFetchedPerDay - collected.length;
+            if (remaining <= 0) break;
+            collected.push(...(await collector.collect({ ...collectorContext, maxItems: remaining })));
+          } catch (error) {
+            counters.errors.push({ stage: `collector:${collector.name}`, message: error instanceof Error ? error.message : "unknown_error" });
+          }
         }
       }
       counters.itemsSeen = collected.length;
-      counters.braveQueriesUsed = runMetrics.braveQueriesExecuted.length;
-      counters.searchResultsDiscovered = collected.filter((item) => item.sourceType === "brave").length;
+      counters.searchQueriesUsed = runMetrics.searchQueriesExecuted.length;
+      counters.searchResultsDiscovered = collected.filter((item) => item.sourceType === "search").length;
+      counters.errors.push(...runMetrics.searchErrors.map((error) => ({ stage: `search:${error.provider}`, message: `${error.query}: ${error.message}` })));
       return {
         limits,
         terms,
         collected,
-        braveQueriesExecuted: runMetrics.braveQueriesExecuted,
-        searchedMonitoringTermIds: runMetrics.searchedMonitoringTermIds
+        searchQueriesExecuted: runMetrics.searchQueriesExecuted,
+        searchedMonitoringTermIds: runMetrics.searchedMonitoringTermIds,
+        searchErrors: runMetrics.searchErrors
       };
     });
 
@@ -137,12 +142,12 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
         let text = survivor.result.normalizedText.slice(0, context.limits.maxSourceTextChars);
         let finalUrl = survivor.item.sourceUrl;
         let title = survivor.item.title;
-        let evidenceQuality: ArchivedSurvivor["evidenceQuality"] = survivor.item.sourceType === "brave" ? "snippet" : "collector_text";
+        let evidenceQuality: ArchivedSurvivor["evidenceQuality"] = survivor.item.sourceType === "search" ? "snippet" : "collector_text";
         let fetchStatus: number | null = null;
         let contentType: string | null = null;
         let fetchError: string | null = null;
 
-        if (survivor.item.sourceType === "brave") {
+        if (survivor.item.sourceType === "search") {
           const fetched = await fetchReadableWebpage(survivor.item.sourceUrl, context.limits.maxSourceTextChars);
           finalUrl = fetched.finalUrl;
           fetchStatus = fetched.status;
@@ -325,7 +330,7 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
         else counters.signalsCreated += 1;
       }
       await touchMonitoringTerms(this.env, context.searchedMonitoringTermIds);
-      await recordSearchQueries(this.env, context.braveQueriesExecuted);
+      await recordSearchQueries(this.env, context.searchQueriesExecuted);
       return { stored: true };
     });
 
@@ -363,8 +368,7 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
           companyHasDomain: Boolean(company?.domain),
           likelyBuyerKnown: Boolean(likelyBuyer)
         });
-        const { data: existingOpportunity } = await supabase.from("opportunities").select("id").eq("company_id", companyId).eq("active", true).maybeSingle();
-        const { data: opportunity, error: opportunityError } = await supabase.from("opportunities").upsert({
+        const opportunityValues = {
           company_id: companyId,
           stage: score.priorityLabel.toLowerCase(),
           opportunity_score: score.total,
@@ -385,7 +389,11 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
           scoring_detail: { reasons: score.reasons, collision, signal_count: companySignals.length },
           last_detected_at: bestSignal.discovered_at,
           active: true
-        }, { onConflict: "company_id" }).select("id").single();
+        };
+        const { data: existingOpportunity } = await supabase.from("opportunities").select("id").eq("company_id", companyId).eq("active", true).maybeSingle();
+        const { data: opportunity, error: opportunityError } = existingOpportunity
+          ? await supabase.from("opportunities").update(opportunityValues).eq("id", existingOpportunity.id).select("id").single()
+          : await supabase.from("opportunities").insert(opportunityValues).select("id").single();
         if (opportunityError) {
           counters.errors.push({ stage: "opportunity_upsert", message: opportunityError.message });
           continue;
@@ -413,7 +421,7 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
         signals_deduplicated: counters.signalsDeduplicated,
         opportunities_updated: counters.opportunitiesUpdated,
         opportunities_created: counters.opportunitiesCreated,
-        brave_queries_used: counters.braveQueriesUsed,
+        search_queries_used: counters.searchQueriesUsed,
         search_results_discovered: counters.searchResultsDiscovered,
         pages_fetched: counters.pagesFetched,
         page_fetch_failures: counters.pageFetchFailures,
