@@ -46,7 +46,7 @@ export async function loadMonitoringTerms(env: Env): Promise<MonitoringTerm[]> {
     .select("id,vertical,term_type,term,weight,last_searched_at")
     .eq("active", true);
   if (error) throwSupabaseError("monitoring_terms_load_failed", error);
-  if (!data?.length) return MONITORING_TERM_SEEDS;
+  if (!data) return MONITORING_TERM_SEEDS;
   return data.map((row) => ({
     id: row.id as string,
     vertical: row.vertical,
@@ -118,7 +118,7 @@ export async function recordSearchQueries(env: Env, queries: Array<{ query: stri
   if (!supabase) return;
   const seen = new Set<string>();
   for (const record of queries) {
-    const key = `${record.vertical}:${record.query}`;
+    const key = `${record.provider ?? "exa"}:${record.vertical}:${record.query}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const { error } = await supabase.rpc("record_search_query_run", {

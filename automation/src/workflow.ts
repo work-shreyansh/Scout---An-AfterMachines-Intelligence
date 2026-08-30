@@ -272,8 +272,9 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
         const signal = row.extraction.signal;
         const finalVertical = signal.vertical === "unknown" ? row.item.vertical : signal.vertical;
         if (!finalVertical) {
-          await enqueueReview(supabase, sourceItem.id, signal.company_name ?? row.item.companyName, signal.company_domain ?? row.item.companyDomain, 0, "unknown_vertical");
-          counters.reviewItemsCreated += 1;
+          if (await enqueueReview(supabase, sourceItem.id, signal.company_name ?? row.item.companyName, signal.company_domain ?? row.item.companyDomain, 0, "unknown_vertical")) {
+            counters.reviewItemsCreated += 1;
+          }
           continue;
         }
         const normalizedDomain = normalizeDomain(signal.company_domain ?? row.item.companyDomain);
@@ -282,8 +283,9 @@ export class SalesRadarDailyWorkflow extends WorkflowEntrypoint<Env, WorkflowPay
           companies
         );
         if (resolution.status === "review") {
-          await enqueueReview(supabase, sourceItem.id, resolution.proposedName, resolution.proposedDomain, resolution.similarityScore, resolution.reason);
-          counters.reviewItemsCreated += 1;
+          if (await enqueueReview(supabase, sourceItem.id, resolution.proposedName, resolution.proposedDomain, resolution.similarityScore, resolution.reason)) {
+            counters.reviewItemsCreated += 1;
+          }
           continue;
         }
         const normalizedName = resolution.status === "create" ? resolution.normalizedName : normalizeCompanyName(signal.company_name ?? row.item.companyName ?? "");
@@ -480,14 +482,24 @@ async function enqueueReview(
   similarityScore: number,
   reason: string
 ) {
-  if (!supabase) return;
-  await supabase.from("entity_review_queue").insert({
+  if (!supabase) return false;
+  const { data: existing } = await supabase
+    .from("entity_review_queue")
+    .select("id")
+    .eq("source_item_id", sourceItemId)
+    .eq("reason", reason)
+    .in("status", ["pending", "accepted"])
+    .limit(1)
+    .maybeSingle();
+  if (existing) return false;
+  const { error } = await supabase.from("entity_review_queue").insert({
     source_item_id: sourceItemId,
     proposed_name: proposedName ?? proposedDomain ?? "Unknown company",
     proposed_domain: proposedDomain,
     similarity_score: similarityScore,
     reason
   });
+  return !error;
 }
 
 async function safeExtractSignal(env: Env, text: string, settings: AutomationSettings | null): ReturnType<typeof extractSignal> {

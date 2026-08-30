@@ -10,7 +10,7 @@ export async function signIn(formData: FormData) {
   if (!supabase) redirect("/login?error=missing_env");
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) redirect(`/login?error=${encodeURIComponent(error.message)}`);
-  redirect("/dashboard");
+  redirect("/signals");
 }
 
 export async function signOut() {

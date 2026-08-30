@@ -3,7 +3,15 @@ import { redirect } from "next/navigation";
 import { signOut } from "@/lib/supabase/actions";
 import { requireUser } from "@/lib/supabase/data";
 
-export async function PageChrome({ title, children }: { title: string; children: React.ReactNode }) {
+export async function PageChrome({
+  title,
+  intro,
+  children
+}: {
+  title: string;
+  intro?: string;
+  children: React.ReactNode;
+}) {
   const { user, missingEnv } = await requireUser();
   if (!missingEnv && !user) redirect("/login");
 
@@ -12,10 +20,11 @@ export async function PageChrome({ title, children }: { title: string; children:
       <div className="page-header">
         <div>
           <h1>{title}</h1>
-          {missingEnv ? <p className="muted">Supabase public env missing. Showing empty local shell.</p> : null}
+          {intro ? <p className="page-intro">{intro}</p> : null}
+          {missingEnv ? <p className="setup-note">Scout isn’t connected yet. Ask the technical founder to finish setup.</p> : null}
         </div>
-        <form action={signOut}>
-          {user ? <button type="submit">Sign out</button> : <Link href="/login">Sign in</Link>}
+        <form action={signOut} className="session-action">
+          {user ? <button type="submit" className="button-quiet">Sign out</button> : <Link href="/login">Sign in</Link>}
         </form>
       </div>
       {children}

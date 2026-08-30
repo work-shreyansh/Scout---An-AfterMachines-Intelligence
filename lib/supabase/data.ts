@@ -7,128 +7,6 @@ export async function requireUser() {
   return { user: data.user, missingEnv: false };
 }
 
-export async function fetchTable<T>(table: string, select = "*", limit = 50): Promise<T[]> {
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) return [];
-  const { data, error } = await supabase.from(table).select(select).limit(limit);
-  if (error) return [];
-  return (data ?? []) as T[];
-}
-
-export async function fetchDashboardCounts() {
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
-    return {
-      signalsToday: 0,
-      acceptedSignals: 0,
-      rejectedSignals: 0,
-      priorityOpportunities: 0,
-      monitoredCompanies: 0,
-      latestRun: null as null | {
-        status: string;
-        search_queries_used: number;
-        ai_items_processed: number;
-        pages_fetched: number;
-        search_results_discovered: number;
-        page_fetch_failures: number;
-        companies_created: number;
-        review_items_created: number;
-      }
-    };
-  }
-
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  const [signalsToday, acceptedSignals, rejectedSignals, priorityOpportunities, monitoredCompanies, latestRun] = await Promise.all([
-    supabase.from("signals").select("id", { count: "exact", head: true }).gte("discovered_at", start.toISOString()),
-    supabase.from("signals").select("id", { count: "exact", head: true }).eq("status", "accepted"),
-    supabase.from("signals").select("id", { count: "exact", head: true }).eq("status", "rejected"),
-    supabase.from("opportunities").select("id", { count: "exact", head: true }).gte("opportunity_score", 85).eq("active", true),
-    supabase.from("companies").select("id", { count: "exact", head: true }),
-    supabase
-      .from("collector_runs")
-      .select("status, search_queries_used, ai_items_processed, pages_fetched, search_results_discovered, page_fetch_failures, companies_created, review_items_created")
-      .order("started_at", { ascending: false })
-      .limit(1)
-      .maybeSingle()
-  ]);
-
-  return {
-    signalsToday: signalsToday.count ?? 0,
-    acceptedSignals: acceptedSignals.count ?? 0,
-    rejectedSignals: rejectedSignals.count ?? 0,
-    priorityOpportunities: priorityOpportunities.count ?? 0,
-    monitoredCompanies: monitoredCompanies.count ?? 0,
-    latestRun: latestRun.data ?? null
-  };
-}
-
-export interface OpportunityViewRow {
-  id: string;
-  opportunity_score: number;
-  evidence_confidence: number;
-  why_now: string;
-  problem_summary: string;
-  recommended_solution: string;
-  likely_buyer_title: string | null;
-  next_action: string | null;
-  scoring_detail: Record<string, unknown> | null;
-  last_detected_at: string | null;
-  company: {
-    canonical_name: string;
-    domain: string | null;
-    vertical: string | null;
-  } | null;
-  opportunity_signals: Array<{
-    signal: {
-      id: string;
-      discovered_at: string;
-      signal_type: string;
-      evidence_quote: string;
-      observed_fact: string;
-      source_item: {
-        source_url: string;
-        title: string | null;
-      } | null;
-    } | null;
-  }>;
-}
-
-export async function fetchOpportunities(): Promise<OpportunityViewRow[]> {
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) return [];
-  const { data, error } = await supabase
-    .from("opportunities")
-    .select(`
-      id,
-      opportunity_score,
-      evidence_confidence,
-      why_now,
-      problem_summary,
-      recommended_solution,
-      likely_buyer_title,
-      next_action,
-      scoring_detail,
-      last_detected_at,
-      company:companies(canonical_name,domain,vertical),
-      opportunity_signals(
-        signal:signals(
-          id,
-          discovered_at,
-          signal_type,
-          evidence_quote,
-          observed_fact,
-          source_item:source_items(source_url,title)
-        )
-      )
-    `)
-    .eq("active", true)
-    .order("opportunity_score", { ascending: false })
-    .limit(100);
-  if (error) return [];
-  return (data ?? []) as unknown as OpportunityViewRow[];
-}
-
 export interface SignalViewRow {
   id: string;
   discovered_at: string;
@@ -204,14 +82,72 @@ export interface AutomationSettingsRow {
   updated_at: string;
 }
 
-export async function fetchAutomationSettings(): Promise<AutomationSettingsRow | null> {
+export interface MonitoringTermRow {
+  id: string;
+  vertical: string;
+  term_type: string;
+  term: string;
+  weight: number;
+  active: boolean;
+  last_searched_at: string | null;
+}
+
+export interface LatestRunRow {
+  status: string;
+  started_at: string;
+  finished_at: string | null;
+  signals_created: number;
+  errors: unknown;
+}
+
+export interface ControlRoomData {
+  settings: AutomationSettingsRow | null;
+  terms: MonitoringTermRow[];
+  latestRun: LatestRunRow | null;
+  reviewItems: ReviewQueueRow[];
+  loadError: boolean;
+}
+
+export interface ReviewQueueRow {
+  id: string;
+  proposed_name: string;
+  proposed_domain: string | null;
+  similarity_score: number | null;
+  reason: string;
+  created_at: string;
+}
+
+export async function fetchControlRoomData(): Promise<ControlRoomData> {
   const supabase = await createSupabaseServerClient();
-  if (!supabase) return null;
-  const { data, error } = await supabase
-    .from("automation_settings")
-    .select("*")
-    .eq("id", "default")
-    .maybeSingle();
-  if (error) return null;
-  return data as AutomationSettingsRow | null;
+  if (!supabase) return { settings: null, terms: [], latestRun: null, reviewItems: [], loadError: false };
+  const [settingsResult, termsResult, runResult, reviewResult] = await Promise.all([
+    supabase.from("automation_settings").select("*").eq("id", "default").maybeSingle(),
+    supabase
+      .from("monitoring_terms")
+      .select("id,vertical,term_type,term,weight,active,last_searched_at")
+      .eq("active", true)
+      .order("vertical")
+      .order("term_type")
+      .order("term")
+      .limit(300),
+    supabase
+      .from("collector_runs")
+      .select("status,started_at,finished_at,signals_created,errors")
+      .order("started_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("entity_review_queue")
+      .select("id,proposed_name,proposed_domain,similarity_score,reason,created_at")
+      .eq("status", "pending")
+      .order("created_at", { ascending: false })
+      .limit(20)
+  ]);
+  return {
+    settings: settingsResult.data as AutomationSettingsRow | null,
+    terms: (termsResult.data ?? []) as MonitoringTermRow[],
+    latestRun: runResult.data as LatestRunRow | null,
+    reviewItems: (reviewResult.data ?? []) as ReviewQueueRow[],
+    loadError: Boolean(settingsResult.error || termsResult.error || runResult.error || reviewResult.error)
+  };
 }

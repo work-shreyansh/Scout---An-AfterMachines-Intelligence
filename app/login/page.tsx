@@ -3,15 +3,15 @@ import { signIn } from "@/lib/supabase/actions";
 export default async function Login({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const params = await searchParams;
   return (
-    <div className="panel" style={{ maxWidth: 460 }}>
+    <section className="auth-shell">
       <h1>Sign in</h1>
-      <p className="muted">Scout by Aftermachines. Find companies with problems worth automating.</p>
-      {params.error ? <p className="badge rejected">{params.error}</p> : null}
-      <form className="form" action={signIn}>
-        <input name="email" type="email" placeholder="Email" required />
-        <input name="password" type="password" placeholder="Password" required />
+      <p className="muted">Continue to Scout.</p>
+      {params.error ? <p className="notice error" role="alert">{params.error}</p> : null}
+      <form className="auth-form" action={signIn}>
+        <label>Email<input name="email" type="email" autoComplete="email" required /></label>
+        <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
         <button type="submit">Sign in</button>
       </form>
-    </div>
+    </section>
   );
 }

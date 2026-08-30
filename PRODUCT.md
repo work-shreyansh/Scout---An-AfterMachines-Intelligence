@@ -20,7 +20,7 @@ Scout combines targeted monitoring, source evidence, AI extraction, and founder 
 
 ## Operating Context
 
-The product runs as a web dashboard backed by Supabase and a scheduled Cloudflare workflow. Daily automation runs around 6am IST. Users review signals, opportunities, companies, runs, monitoring terms, and review queues.
+The product runs as a small web control plane backed by Supabase and a scheduled Cloudflare workflow. Daily automation runs around 6am IST. Founders use only Signals to review discoveries and Control Room to tune or run discovery. Supporting company, opportunity, run and review records stay behind those surfaces.
 
 ## Capabilities and Constraints
 
@@ -28,7 +28,7 @@ The app must keep secrets out of the browser. Non-secret tuning controls can liv
 
 ## Brand Commitments
 
-Product name is Scout by Aftermachines. Voice should be plain, practical, and useful for sales/research work.
+Product name is Scout by Aftermachines. Voice is short, plain and practical. Scout feels like a calm internal instrument, never a marketing site or generic AI dashboard.
 
 ## Evidence on Hand
 
@@ -41,3 +41,13 @@ Existing routes, Supabase schema, and Cloudflare workflow live in this repositor
 - Let domain experts tune the system without code.
 - Keep settings understandable for non-technical users.
 - Make every signal explain company, pain, buyer, and next action.
+- Keep one obvious primary action per task.
+- Hide budgets, prompts and provider machinery until a founder asks for Advanced.
+- Keep discovery and outreach execution separate.
+
+## Primary Surfaces
+
+- **Signals:** a daily decision queue. Company, evidence, why it matters and action dominate.
+- **Control Room:** discovery pace, markets and monitoring phrases stay obvious. Prompts, source tuning and safety limits live under Advanced.
+
+Legacy UI routes redirect to these surfaces. Their database records and automation responsibilities remain intact.

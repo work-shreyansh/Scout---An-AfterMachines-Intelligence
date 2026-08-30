@@ -9,6 +9,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "docs:schema": "node scripts/schema-reference.mjs --write",
+    "docs:check": "node scripts/schema-reference.mjs --check && node scripts/docs-check.mjs",
     "radar:dev": "wrangler dev --config automation/wrangler.jsonc --port 8787",
     "radar:trigger": "wrangler workflows trigger sales-radar-daily-workflow '{\"synthetic\":true}' --config automation/wrangler.jsonc --local --port 8787",
     "radar:status": "wrangler workflows instances list sales-radar-daily-workflow --config automation/wrangler.jsonc --local --port 8787",

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AppNav } from "@/components/AppNav";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -7,38 +8,20 @@ export const metadata: Metadata = {
   description: "Find companies with problems worth automating."
 };
 
-const nav = [
-  ["Dashboard", "/dashboard"],
-  ["Signals", "/signals"],
-  ["Opportunities", "/opportunities"],
-  ["Control Room", "/control-room"],
-  ["Companies", "/companies"],
-  ["Monitoring", "/monitoring"],
-  ["Runs", "/runs"],
-  ["Review", "/review"]
-] as const;
-
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
-        <div className="shell">
-          <aside className="sidebar">
-            <Link href="/dashboard" className="brand">
+        <header className="app-header">
+          <div className="app-header-inner">
+            <Link href="/signals" className="brand" aria-label="Scout signals">
               <span>Scout</span>
-              <small>by Aftermachines</small>
+              <small>Aftermachines</small>
             </Link>
-            <p className="brand-line">Find companies with problems worth automating.</p>
-            <nav>
-              {nav.map(([label, href]) => (
-                <Link key={href} href={href}>
-                  {label}
-                </Link>
-              ))}
-            </nav>
-          </aside>
-          <main className="main">{children}</main>
-        </div>
+            <AppNav />
+          </div>
+        </header>
+        <main className="main">{children}</main>
       </body>
     </html>
   );
